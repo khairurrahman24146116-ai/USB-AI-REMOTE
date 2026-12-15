@@ -205,7 +205,12 @@ function createMockServer(options = {}) {
       return;
     }
 
-    requests.push({ route: 'chat', at: Date.now(), prompt: body.prompt });
+    requests.push({
+      route: 'chat',
+      at: Date.now(),
+      prompt: body.prompt,
+      history: Array.isArray(body.history) ? body.history : [],
+    });
     if (state.chatDelayMs > 0) await sleep(state.chatDelayMs);
 
     if (state.chatErrorStatus) {

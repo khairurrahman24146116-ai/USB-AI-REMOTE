@@ -27,10 +27,28 @@ const state = {
   settings: loadSettings(),
   polling: false,
   chatBusy: false,
+  chatHistory: [],
   touchpad: null,
 };
 
+const MAX_HISTORY_MESSAGES = 6;
+const MAX_HISTORY_CHARS = 1600;
+const MAX_HISTORY_CONTENT_CHARS = 700;
+
 let pollTimer = null;
+
+function rememberChat(role, content) {
+  const text = String(content ?? '').trim().slice(0, MAX_HISTORY_CONTENT_CHARS);
+  if (!text) return;
+
+  state.chatHistory.push({ role, content: text });
+  while (
+    state.chatHistory.length > MAX_HISTORY_MESSAGES
+    || state.chatHistory.reduce((sum, item) => sum + item.content.length, 0) > MAX_HISTORY_CHARS
+  ) {
+    state.chatHistory.shift();
+  }
+}
 
 function actionLabel(action) {
   if (action.cmd === 'key') return `key ${action.key}`;
@@ -149,6 +167,7 @@ function saveConnectionSettings() {
     ...ui.readSettingsForm(),
     sensitivity: state.settings.sensitivity,
   });
+  state.chatHistory = [];
   refreshSettingsForm();
   closeSettings();
   ui.showToast('Pengaturan disimpan', 'ok');
@@ -249,9 +268,12 @@ async function sendChatPrompt(rawPrompt) {
     }
 
     try {
-      const result = await api.sendChat(state.settings, prompt);
+      const history = state.chatHistory.slice();
+      const result = await api.sendChat(state.settings, prompt, { history });
       typing.remove();
       ui.setStatus('ai', 'on');
+      rememberChat('user', prompt);
+      rememberChat('assistant', result.reply || 'Selesai.');
       ui.addChatMessage('ai', result.reply || 'Selesai.');
       await executeChatActions(result.actions || []);
     } catch (error) {

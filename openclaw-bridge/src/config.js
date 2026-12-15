@@ -57,6 +57,8 @@ function loadConfig(env = process.env) {
     maxPromptChars: readInt(env, 'BRIDGE_MAX_PROMPT_CHARS', 4000, 1, 16000),
     maxActions: readInt(env, 'BRIDGE_MAX_ACTIONS', 10, 1, 10),
     maxReplyChars: readInt(env, 'BRIDGE_MAX_REPLY_CHARS', 2000, 100, 5000),
+    maxHistoryMessages: readInt(env, 'BRIDGE_MAX_HISTORY_MESSAGES', 6, 0, 20),
+    maxHistoryChars: readInt(env, 'BRIDGE_MAX_HISTORY_CHARS', 2000, 0, 8000),
     llm: Object.freeze({
       provider,
       apiKey,

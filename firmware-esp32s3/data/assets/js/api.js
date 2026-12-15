@@ -201,12 +201,26 @@ export async function sendChat(settings, prompt, options = {}) {
     throw new ApiError('invalid_prompt', MESSAGES.invalid_prompt);
   }
 
+  const history = Array.isArray(options.history)
+    ? options.history
+      .filter((item) => item
+        && (item.role === 'user' || item.role === 'assistant')
+        && typeof item.content === 'string'
+        && item.content.trim() !== '')
+      .slice(-6)
+      .map((item) => ({ role: item.role, content: item.content.trim() }))
+    : [];
+  const payload = { prompt: prompt.trim() };
+  if (history.length > 0) {
+    payload.history = history;
+  }
+
   const response = await fetchWithTimeout(
     endpoint,
     {
       method: 'POST',
       headers: authHeaders(settings.bridgeToken, 'text/plain;charset=UTF-8'),
-      body: JSON.stringify({ prompt: prompt.trim() }),
+      body: JSON.stringify(payload),
     },
     options.timeout ?? TIMEOUTS.chat,
   );

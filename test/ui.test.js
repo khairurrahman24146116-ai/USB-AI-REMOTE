@@ -275,6 +275,41 @@ test('chat bridge menjalankan aksi ke ESP32', async () => {
   }
 });
 
+test('chat mengirim riwayat percakapan untuk follow-up', async () => {
+  const ctx = await openPage({ chatReply: 'Jawaban.', chatActions: [] }, {});
+  try {
+    const { page } = ctx;
+    await waitConnected(page);
+    await sendPrompt(page, 'Bisa baca komputer ku?');
+    await page.waitForFunction(
+      () => document.getElementById('chatLog')?.textContent.includes('Jawaban.'),
+      null,
+      { timeout: 8000 },
+    );
+    await page.waitForFunction(
+      () => !document.querySelector('#chatForm button[type="submit"]')?.disabled,
+      null,
+      { timeout: 8000 },
+    );
+
+    await sendPrompt(page, 'Kenapa?');
+    for (let i = 0; i < 50; i += 1) {
+      if (mock.requests.filter((item) => item.route === 'chat').length >= 2) break;
+      await wait(100);
+    }
+
+    const chats = mock.requests.filter((item) => item.route === 'chat');
+    assert.equal(chats.length, 2);
+    assert.deepEqual(chats[0].history, []);
+    assert.deepEqual(chats[1].history, [
+      { role: 'user', content: 'Bisa baca komputer ku?' },
+      { role: 'assistant', content: 'Jawaban.' },
+    ]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('mode lokal tanpa endpoint AI: kunci layar dikirim ke ESP32', async () => {
   const ctx = await openPage({}, { aiEndpoint: '' });
   try {

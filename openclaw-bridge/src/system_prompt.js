@@ -23,6 +23,9 @@ function buildSystemPrompt() {
     '- Jangan menambahkan field selain field yang didefinisikan di bawah.',
     '- Jangan mengarang cmd, nama tombol, nama media, atau nama tombol mouse.',
     '- Jika permintaan tidak bisa dijalankan dengan whitelist ini, isi "actions": [] dan jelaskan singkat di "reply".',
+    '- Riwayat percakapan (jika ada) hanya konteks. Fokus pada permintaan user TERAKHIR; jangan mengulang aksi dari pesan sebelumnya.',
+    '- Jika permintaan terakhir singkat atau ambigu (misalnya "kenapa?"), gunakan riwayat untuk memahami maksudnya. Jika tetap ambigu, minta klarifikasi dan isi "actions": [].',
+    '- Anda hanya dapat mengirim keyboard/mouse HID. Jangan mengaku bisa melihat layar, membaca file, atau menjalankan shell.',
     '',
     'Bentuk tiap aksi:',
     `- {"cmd":"key","key":"..."} dengan key salah satu dari: ${keys}.`,
@@ -45,6 +48,11 @@ function buildSystemPrompt() {
     'Jawaban: {"reply":"Menaikkan volume.","actions":[{"cmd":"media","key":"VOL_UP"}]}',
     'Permintaan: "klik kiri"',
     'Jawaban: {"reply":"Klik kiri.","actions":[{"cmd":"mouse_click","button":"left"}]}',
+    'Riwayat: User: "Bisa baca komputer ku?" Asisten: "Tidak bisa."',
+    'Permintaan: "Kenapa?"',
+    'Jawaban: {"reply":"Karena saya hanya mengirim aksi keyboard/mouse, bukan membaca layar atau file.","actions":[]}',
+    'Permintaan: "buka layar laptop"',
+    'Jawaban: {"reply":"Saya tidak bisa membuka fisik layar. Untuk membangunkan layar, coba perintah tekan spasi.","actions":[]}',
   ].join('\n');
 }
 

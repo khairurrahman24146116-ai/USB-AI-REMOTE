@@ -8,6 +8,54 @@ const { createLlmClient } = require('./llm_client');
 const { parseLlmResponse } = require('./command_parser');
 const { isAuthorized } = require('./security');
 
+const DEFAULT_MAX_HISTORY_MESSAGES = 6;
+const DEFAULT_MAX_HISTORY_CHARS = 2000;
+
+function normalizeHistory(raw, config) {
+  if (raw === undefined || raw === null) {
+    return { ok: true, history: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false };
+  }
+
+  const maxMessages = Number.isInteger(config.maxHistoryMessages)
+    ? config.maxHistoryMessages
+    : DEFAULT_MAX_HISTORY_MESSAGES;
+  const maxChars = Number.isInteger(config.maxHistoryChars)
+    ? config.maxHistoryChars
+    : DEFAULT_MAX_HISTORY_CHARS;
+
+  if (maxMessages === 0 || maxChars === 0) {
+    return { ok: true, history: [] };
+  }
+
+  const history = [];
+  let totalChars = 0;
+  for (const item of raw.slice(-maxMessages)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false };
+    }
+    if (item.role !== 'user' && item.role !== 'assistant') {
+      return { ok: false };
+    }
+    if (typeof item.content !== 'string') {
+      return { ok: false };
+    }
+    const content = item.content.trim();
+    if (!content) {
+      continue;
+    }
+    totalChars += content.length;
+    if (content.length > maxChars || totalChars > maxChars) {
+      return { ok: false };
+    }
+    history.push({ role: item.role, content });
+  }
+
+  return { ok: true, history };
+}
+
 function createApp(options = {}) {
   const config = options.config || loadConfig(options.env || process.env);
   const llm = options.llm || createLlmClient(config.llm);
@@ -63,9 +111,15 @@ function createApp(options = {}) {
       return;
     }
 
+    const historyResult = normalizeHistory(req.body ? req.body.history : undefined, config);
+    if (!historyResult.ok) {
+      res.status(400).json({ error: 'invalid_history' });
+      return;
+    }
+
     let llmText;
     try {
-      llmText = await llm.chat(cleanPrompt);
+      llmText = await llm.chat(cleanPrompt, historyResult.history);
     } catch (error) {
       const status = error && error.status ? error.status : 'n/a';
       const detail = error && typeof error.providerMessage === 'string' && error.providerMessage

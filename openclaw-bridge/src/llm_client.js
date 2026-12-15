@@ -17,6 +17,18 @@ function truncateText(text, max) {
   return value.length > max ? `${value.slice(0, max)}...` : value;
 }
 
+function historyMessages(history) {
+  if (!Array.isArray(history)) {
+    return [];
+  }
+  return history
+    .filter((item) => item
+      && (item.role === 'user' || item.role === 'assistant')
+      && typeof item.content === 'string'
+      && item.content.trim() !== '')
+    .map((item) => ({ role: item.role, content: item.content.trim() }));
+}
+
 function redactSecret(text, apiKey) {
   let value = String(text ?? '');
   if (apiKey) {
@@ -210,7 +222,7 @@ async function requestProviderJson(url, options, provider, timeoutMs, apiKey) {
   }
 }
 
-async function openAiChat(config, prompt) {
+async function openAiChat(config, prompt, history = []) {
   const url = joinEndpoint(config.baseUrl, '/chat/completions');
   const data = await requestProviderJson(url, {
     method: 'POST',
@@ -223,6 +235,7 @@ async function openAiChat(config, prompt) {
       temperature: 0.2,
       messages: [
         { role: 'system', content: buildSystemPrompt() },
+        ...historyMessages(history),
         { role: 'user', content: prompt },
       ],
     }),
@@ -248,7 +261,7 @@ async function openAiChat(config, prompt) {
   throw new LlmError('Respons OpenAI tidak berisi teks', { provider: 'openai' });
 }
 
-async function anthropicChat(config, prompt) {
+async function anthropicChat(config, prompt, history = []) {
   const url = joinEndpoint(config.baseUrl, '/messages');
   const data = await requestProviderJson(url, {
     method: 'POST',
@@ -262,7 +275,10 @@ async function anthropicChat(config, prompt) {
       max_tokens: 1024,
       temperature: 0.2,
       system: buildSystemPrompt(),
-      messages: [{ role: 'user', content: prompt }],
+      messages: [
+        ...historyMessages(history),
+        { role: 'user', content: prompt },
+      ],
     }),
   }, 'anthropic', config.timeoutMs, config.apiKey);
 
@@ -283,15 +299,15 @@ function createLlmClient(config) {
   const provider = config.provider;
   const isMock = provider === 'mock';
 
-  async function chat(prompt) {
+  async function chat(prompt, history = []) {
     if (isMock) {
       return mockChat(prompt);
     }
     if (provider === 'openai') {
-      return openAiChat(config, prompt);
+      return openAiChat(config, prompt, history);
     }
     if (provider === 'anthropic') {
-      return anthropicChat(config, prompt);
+      return anthropicChat(config, prompt, history);
     }
     throw new LlmError(`Provider tidak didukung: ${provider}`, { provider });
   }

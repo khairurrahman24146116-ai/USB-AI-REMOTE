@@ -58,6 +58,37 @@ test('openai memakai endpoint, header, dan body yang benar', async () => {
   }
 });
 
+test('openai menyertakan history sebelum pesan terakhir', async () => {
+  const stub = stubFetch({
+    choices: [{ message: { content: '{"reply":"ok","actions":[]}' } }],
+  });
+
+  try {
+    const client = createLlmClient({
+      provider: 'openai',
+      apiKey: 'secret-openai',
+      model: 'gpt-test',
+      baseUrl: 'https://example.test/v1',
+      timeoutMs: 1000,
+    });
+    await client.chat('Kenapa?', [
+      { role: 'user', content: 'Bisa baca komputer ku?' },
+      { role: 'assistant', content: 'Tidak bisa.' },
+    ]);
+
+    const body = JSON.parse(stub.captured().init.body);
+    assert.deepEqual(body.messages, [
+      { role: 'system', content: body.messages[0].content },
+      { role: 'user', content: 'Bisa baca komputer ku?' },
+      { role: 'assistant', content: 'Tidak bisa.' },
+      { role: 'user', content: 'Kenapa?' },
+    ]);
+    assert.match(body.messages[0].content, /Riwayat percakapan/);
+  } finally {
+    stub.restore();
+  }
+});
+
 test('anthropic memakai endpoint, header, dan body yang benar', async () => {
   const stub = stubFetch({
     content: [{ type: 'text', text: '{"reply":"ok","actions":[]}' }],
