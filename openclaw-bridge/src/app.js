@@ -5,6 +5,7 @@
 const express = require('express');
 const { loadConfig } = require('./config');
 const { createLlmClient } = require('./llm_client');
+const { createSttClient } = require('./stt_client');
 const { parseLlmResponse } = require('./command_parser');
 const { isAuthorized } = require('./security');
 
@@ -56,9 +57,49 @@ function normalizeHistory(raw, config) {
   return { ok: true, history };
 }
 
+async function runChat(llm, config, prompt, history) {
+  let llmText;
+  try {
+    llmText = await llm.chat(prompt, history);
+  } catch (error) {
+    const status = error && error.status ? error.status : 'n/a';
+    const detail = error && typeof error.providerMessage === 'string' && error.providerMessage
+      ? error.providerMessage.replace(/\s+/g, ' ')
+      : 'n/a';
+    console.error(`[bridge] LLM error provider=${llm.provider} status=${status} message=${detail}`);
+    return { status: 502, body: { error: 'llm_error' } };
+  }
+
+  const parsed = parseLlmResponse(llmText, {
+    maxActions: config.maxActions,
+    maxReplyChars: config.maxReplyChars,
+  });
+
+  if (!parsed.ok) {
+    console.error('[bridge] respons LLM tidak valid');
+    return { status: 502, body: { error: 'invalid_llm_response' } };
+  }
+
+  if (parsed.dropped > 0) {
+    console.warn(`[bridge] ${parsed.dropped} aksi dibuang`);
+  }
+
+  return { status: 200, body: { reply: parsed.reply, actions: parsed.actions } };
+}
+
+function audioContentType(req) {
+  const raw = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  return raw;
+}
+
+function isSupportedAudio(contentType) {
+  return contentType.startsWith('audio/') || contentType === 'application/octet-stream' || contentType === 'video/webm' || contentType === 'video/mp4';
+}
+
 function createApp(options = {}) {
   const config = options.config || loadConfig(options.env || process.env);
   const llm = options.llm || createLlmClient(config.llm);
+  const stt = options.stt || createSttClient(config.stt || {});
   const app = express();
 
   app.disable('x-powered-by');
@@ -66,7 +107,7 @@ function createApp(options = {}) {
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', config.corsOrigin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Voice-Language');
     res.setHeader('Access-Control-Max-Age', '86400');
     res.setHeader('Cache-Control', 'no-store');
     if (req.method === 'OPTIONS') {
@@ -75,6 +116,15 @@ function createApp(options = {}) {
     }
     next();
   });
+
+  // Audio mentah untuk endpoint VN. Body berupa Buffer.
+  app.use('/api/voice', express.raw({
+    limit: config.audioLimitBytes || 4000000,
+    type: (req) => {
+      const contentType = audioContentType(req);
+      return contentType.startsWith('audio/') || contentType === 'application/octet-stream' || contentType === 'video/webm' || contentType === 'video/mp4';
+    },
+  }));
 
   // UI boleh mengirim JSON dengan Content-Type application/json atau text/plain.
   app.use(express.json({
@@ -117,37 +167,69 @@ function createApp(options = {}) {
       return;
     }
 
-    let llmText;
+    const result = await runChat(llm, config, cleanPrompt, historyResult.history);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/voice', async (req, res) => {
+    if (!isAuthorized(req, config.bridgeToken)) {
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    if (!stt.enabled) {
+      res.status(503).json({ error: 'stt_not_configured' });
+      return;
+    }
+
+    const contentType = audioContentType(req);
+    if (!isSupportedAudio(contentType)) {
+      res.status(400).json({ error: 'invalid_audio' });
+      return;
+    }
+
+    const audio = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!audio || audio.length === 0) {
+      res.status(400).json({ error: 'invalid_audio' });
+      return;
+    }
+
+    let transcript;
     try {
-      llmText = await llm.chat(cleanPrompt, historyResult.history);
+      transcript = await stt.transcribe(audio, contentType);
     } catch (error) {
       const status = error && error.status ? error.status : 'n/a';
       const detail = error && typeof error.providerMessage === 'string' && error.providerMessage
         ? error.providerMessage.replace(/\s+/g, ' ')
         : 'n/a';
-      console.error(`[bridge] LLM error provider=${llm.provider} status=${status} message=${detail}`);
-      res.status(502).json({ error: 'llm_error' });
+      console.error(`[bridge] STT error provider=${stt.provider} status=${status} message=${detail}`);
+      if (error && error.name === 'SttError' && error.message === 'Tipe audio tidak didukung') {
+        res.status(400).json({ error: 'unsupported_audio' });
+        return;
+      }
+      res.status(502).json({ error: 'stt_error' });
       return;
     }
 
-    const parsed = parseLlmResponse(llmText, {
-      maxActions: config.maxActions,
-      maxReplyChars: config.maxReplyChars,
-    });
-
-    if (!parsed.ok) {
-      console.error('[bridge] respons LLM tidak valid');
-      res.status(502).json({ error: 'invalid_llm_response' });
+    if (!transcript || transcript.length === 0) {
+      res.status(502).json({ error: 'transcript_empty' });
+      return;
+    }
+    if (transcript.length > config.maxPromptChars) {
+      res.status(413).json({ error: 'transcript_too_large' });
       return;
     }
 
-    if (parsed.dropped > 0) {
-      console.warn(`[bridge] ${parsed.dropped} aksi dibuang`);
+    const result = await runChat(llm, config, transcript, []);
+    if (result.status !== 200) {
+      res.status(result.status).json(result.body);
+      return;
     }
 
-    res.json({
-      reply: parsed.reply,
-      actions: parsed.actions,
+    res.status(200).json({
+      transcript,
+      reply: result.body.reply,
+      actions: result.body.actions,
     });
   });
 
@@ -175,6 +257,7 @@ function createApp(options = {}) {
 
   app.locals.config = config;
   app.locals.llm = llm;
+  app.locals.stt = stt;
   return app;
 }
 

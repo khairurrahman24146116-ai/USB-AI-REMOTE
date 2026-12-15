@@ -6,6 +6,8 @@
 #define API_PORT           80
 #define API_PATH_STATUS    "/api/status"
 #define API_PATH_EXECUTE   "/api/execute"
+#define API_PATH_SETUP     "/api/setup"
+#define API_PATH_SETUP_PAGE "/setup"
 #define MAX_BODY_BYTES     2048
 #define MAX_TYPE_CHARS     256
 
@@ -21,6 +23,9 @@
 // AP fallback memakai WIFI_AP_SSID/WIFI_AP_PASS dari secrets.h.
 // WIFI_AP_PASS wajib >= 8 karakter; jika tidak, AP tidak dinyalakan.
 #define WIFI_AP_MIN_PASS_LEN 8
+
+// Endpoint untuk memaksa mode AP/provisioning lewat UI (Bearer token).
+#define API_PATH_WIFI_RESET "/api/wifi/reset"
 
 // CORS untuk UI saat dibuka dari asal lain (pengujian). 1 = aktif.
 #define ENABLE_CORS 1

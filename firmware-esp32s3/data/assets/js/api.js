@@ -1,5 +1,5 @@
 // api.js - klien HTTP untuk ESP32 dan bridge AI. Semua error dinormalisasi.
-import { deriveHealthUrl, espEndpoint } from './settings.js';
+import { deriveHealthUrl, deriveVoiceUrl, espEndpoint } from './settings.js';
 
 const TIMEOUTS = {
   status: 3500,
@@ -34,6 +34,11 @@ const MESSAGES = {
   dy_out_of_range: 'dy di luar rentang -127..127.',
   invalid_amount: 'amount harus berupa integer.',
   amount_out_of_range: 'Scroll di luar rentang -127..127.',
+  storage_error: 'Penyimpanan perangkat gagal.',
+  setup_only_in_ap: 'Setup Wi-Fi hanya bisa saat mode AP.',
+  invalid_ssid: 'Nama Wi-Fi tidak valid.',
+  invalid_password: 'Password Wi-Fi minimal 8 karakter.',
+  invalid_token: 'Token API tidak valid.',
   busy: 'ESP32 sibuk. Coba lagi.',
   timeout: 'Timeout. Perangkat tidak merespons.',
   network: 'Tidak bisa terhubung. Cek IP, token, dan jaringan.',
@@ -192,6 +197,71 @@ export async function executeAction(settings, action, options = {}) {
     throw new ApiError(code, MESSAGES[code], response.status, data);
   }
   return data;
+}
+
+export async function resetWifi(settings, options = {}) {
+  const url = espEndpoint(settings, '/api/wifi/reset');
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: authHeaders(settings.espToken),
+    },
+    options.timeout ?? TIMEOUTS.execute,
+  );
+  const { data } = await readBody(response);
+
+  if (!response.ok) {
+    const code = codeFromBody(data, response.status);
+    throw new ApiError(code, MESSAGES[code], response.status, data);
+  }
+  if (!data || data.ok !== true) {
+    const code = data && data.error ? String(data.error) : 'invalid_response';
+    throw new ApiError(code, MESSAGES[code], response.status, data);
+  }
+  return data;
+}
+
+export async function sendVoice(settings, audioBlob, options = {}) {
+  const url = deriveVoiceUrl(settings && settings.aiEndpoint);
+  if (!url) throw new ApiError('missing_endpoint', MESSAGES.missing_endpoint);
+  if (!audioBlob || typeof audioBlob.size !== 'number' || audioBlob.size <= 0) {
+    throw new ApiError('invalid_audio', 'Audio kosong atau tidak valid.');
+  }
+
+  const contentType = audioBlob.type || 'audio/webm';
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: authHeaders(settings.bridgeToken, contentType),
+      body: audioBlob,
+    },
+    options.timeout ?? TIMEOUTS.chat,
+  );
+  const { data } = await readBody(response);
+
+  if (!response.ok) {
+    const code = codeFromBody(data, response.status);
+    const fallback = {
+      stt_not_configured: 'STT belum dikonfigurasi di bridge.',
+      stt_error: 'Bridge gagal mentranskripsi audio.',
+      invalid_audio: 'Audio tidak valid.',
+      transcript_empty: 'Suara tidak dikenali.',
+      transcript_too_large: 'Hasil transkrip terlalu panjang.',
+      unsupported_audio: 'Format audio tidak didukung.',
+    }[code];
+    throw new ApiError(code, MESSAGES[code] || fallback, response.status, data);
+  }
+  if (!data || typeof data.reply !== 'string' || !Array.isArray(data.actions) || typeof data.transcript !== 'string') {
+    throw new ApiError('invalid_response', MESSAGES.invalid_response, response.status, data);
+  }
+  for (const action of data.actions) {
+    if (!action || typeof action !== 'object' || typeof action.cmd !== 'string') {
+      throw new ApiError('invalid_response', 'Bridge mengirim aksi yang tidak valid.', response.status, data);
+    }
+  }
+  return { reply: data.reply, actions: data.actions, transcript: data.transcript };
 }
 
 export async function sendChat(settings, prompt, options = {}) {

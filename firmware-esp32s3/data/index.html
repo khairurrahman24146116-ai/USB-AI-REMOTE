@@ -20,9 +20,14 @@
           <svg class="w-3 h-3" aria-hidden="true"><use href="#i-cpu"></use></svg> ESP32-S3 HID
         </span>
       </div>
-      <button id="openSettings" type="button" class="tap glass w-10 h-10 rounded-xl flex items-center justify-center" aria-label="Pengaturan">
-        <svg class="w-5 h-5 text-cyan-300" aria-hidden="true"><use href="#i-settings"></use></svg>
-      </button>
+      <div class="flex items-center gap-2">
+        <button type="button" id="ttsBtn" class="tap glass w-10 h-10 rounded-xl flex items-center justify-center text-cyan-300" aria-label="Suara jawaban" aria-pressed="true" title="Matikan suara jawaban">
+          <svg class="w-5 h-5" aria-hidden="true"><use href="#i-volume-2"></use></svg>
+        </button>
+        <button id="openSettings" type="button" class="tap glass w-10 h-10 rounded-xl flex items-center justify-center" aria-label="Pengaturan">
+          <svg class="w-5 h-5 text-cyan-300" aria-hidden="true"><use href="#i-settings"></use></svg>
+        </button>
+      </div>
     </div>
     <div class="flex gap-2 mt-3 text-xs">
       <div class="glass rounded-full px-3 py-1.5 flex items-center gap-2 min-w-0">
@@ -53,10 +58,13 @@
       <div class="shrink-0 pb-2">
         <div id="chips" class="flex gap-2 overflow-x-auto py-2"></div>
         <form id="chatForm" class="flex items-end gap-2">
-          <button type="button" id="micBtn" class="tap glass w-11 h-11 rounded-xl flex items-center justify-center shrink-0" aria-label="Input suara">
+          <button type="button" id="micBtn" class="tap glass w-11 h-11 rounded-xl flex items-center justify-center shrink-0" aria-label="Dikte suara" aria-pressed="false" title="Dikte suara (butuh HTTPS/localhost)">
             <svg class="w-5 h-5 text-indigo-300" aria-hidden="true"><use href="#i-mic"></use></svg>
           </button>
-          <input id="chatInput" autocomplete="off" placeholder="Perintah (mode lokal / AI)..." class="flex-1 h-11 rounded-xl bg-white/5 border border-white/10 px-3 outline-none focus:border-cyan-400/60 placeholder-slate-500" />
+          <button type="button" id="vnBtn" class="tap glass w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-emerald-300" aria-label="Kirim voice note" aria-pressed="false" title="Rekam VN lalu kirim ke AI cloud">
+            <svg class="w-5 h-5" aria-hidden="true"><use href="#i-activity"></use></svg>
+          </button>
+          <input id="chatInput" autocomplete="off" placeholder="Perintah / VN..." class="flex-1 h-11 rounded-xl bg-white/5 border border-white/10 px-3 outline-none focus:border-cyan-400/60 placeholder-slate-500" />
           <button type="submit" class="tap w-11 h-11 rounded-xl bg-cyan-400 text-slate-900 flex items-center justify-center glow-cyan shrink-0" aria-label="Kirim">
             <svg class="w-5 h-5" aria-hidden="true"><use href="#i-send"></use></svg>
           </button>
@@ -161,6 +169,7 @@
         <button id="testConnection" type="button" class="tap glass flex-1 rounded-xl py-3 text-sm">Test koneksi</button>
         <button id="saveSettings" type="button" class="tap flex-1 rounded-xl bg-cyan-400 text-slate-900 font-semibold py-3 glow-cyan">Simpan</button>
       </div>
+      <button id="resetWifi" type="button" class="tap glass w-full rounded-xl py-2.5 text-xs text-slate-300">Ganti Wi-Fi (restart ke mode AP)</button>
     </div>
   </div>
 

@@ -83,6 +83,20 @@ export function deriveHealthUrl(endpoint) {
   }
 }
 
+export function deriveVoiceUrl(endpoint) {
+  const normalized = normalizeBridgeEndpoint(endpoint);
+  if (!normalized) return '';
+  try {
+    const url = new URL(normalized);
+    url.pathname = url.pathname.replace(/\/chat$/, '/voice');
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return normalized.replace(/\/chat$/, '/voice');
+  }
+}
+
 export function espBaseUrl(settings) {
   const ip = normalizeEspIp(settings && settings.espIp);
   return ip ? `http://${ip}` : '';

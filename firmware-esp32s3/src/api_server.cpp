@@ -13,6 +13,7 @@
 //   + pemanggilan USB HID. Prioritas 2 (di atas idle, di bawah task USB/WiFi).
 #include "api_server.h"
 #include "config.h"
+#include "device_settings.h"
 #include "wifi_manager.h"
 #include "hid_controller.h"
 #include "auth_token.h"
@@ -101,8 +102,9 @@ void sendUnauthorized(AsyncWebServerRequest* request) {
 
 // ---------- Bearer token, perbandingan constant-time ----------
 bool bearerAuthorized(AsyncWebServerRequest* request) {
-  const char* expected = API_TOKEN;
-  const size_t expectedLen = strlen(expected);
+  const String expectedToken = settingsApiToken();
+  const char* expected = expectedToken.c_str();
+  const size_t expectedLen = expectedToken.length();
   const AsyncWebHeader* header = request->getHeader("Authorization");
   const char* value = header ? header->value().c_str() : nullptr;
   const size_t valueLen = header ? header->value().length() : 0;
@@ -170,6 +172,199 @@ void handleExecuteBody(AsyncWebServerRequest* request, uint8_t* data, size_t len
   }
   ctx->len = index + len;
   ctx->data[ctx->len] = '\0';
+}
+
+const char kSetupHtml[] PROGMEM = R"rawliteral(<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setup USB AI Remote</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,"Segoe UI",Arial,sans-serif}
+body{margin:0;background:#0f172a;color:#e2e8f0;display:flex;min-height:100vh;align-items:center;justify-content:center}
+main{width:min(92vw,560px);background:#111c33;border:1px solid #263b5e;border-radius:16px;padding:24px}
+h1{font-size:1.35rem;margin:0 0 6px}
+p{color:#94a3b8;line-height:1.5;margin:8px 0}
+label{display:block;margin-top:14px;font-weight:600}
+input{width:100%;box-sizing:border-box;margin-top:6px;padding:10px 12px;border-radius:8px;border:1px solid #334a70;background:#0b1424;color:#e2e8f0}
+button{width:100%;margin-top:18px;padding:12px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;font-size:1rem}
+button:disabled{opacity:.6}
+pre{white-space:pre-wrap;background:#0b1424;border:1px solid #334a70;border-radius:8px;padding:12px;margin-top:14px}
+.small{font-size:.85rem}
+</style>
+</head>
+<body><main>
+<h1>Setup USB AI Remote</h1>
+<p>Hubungkan HP/laptop ke Wi-Fi <b>USB-AI-REMOTE</b>, lalu isi hotspot yang ingin dipakai ESP32. Setelah simpan, perangkat restart dan mencoba terhubung.</p>
+<p class="small">Jika ESP32 sedang terhubung ke hotspot lain, matikan hotspot itu sebentar atau gunakan tombol Ganti Wi-Fi di UI agar ESP32 masuk mode AP.</p>
+<label>Nama Wi-Fi / hotspot</label>
+<input id="ssid" maxlength="32" autocomplete="off" placeholder="SSID hotspot">
+<label>Password Wi-Fi</label>
+<input id="password" type="password" maxlength="63" autocomplete="new-password" placeholder="minimal 8 karakter">
+<label>Token API (opsional)</label>
+<input id="token" maxlength="64" autocomplete="off" placeholder="isi untuk mengganti token">
+<button id="save">Simpan &amp; restart</button>
+<pre id="result" hidden></pre>
+<script>
+const byId = (id) => document.getElementById(id);
+byId('save').addEventListener('click', async () => {
+  const payload = {
+    ssid: byId('ssid').value.trim(),
+    password: byId('password').value,
+    token: byId('token').value.trim(),
+  };
+  byId('save').disabled = true;
+  byId('result').hidden = false;
+  byId('result').textContent = 'Menyimpan...';
+  try {
+    const res = await fetch('/api/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal menyimpan');
+    let text = 'Tersimpan. Perangkat restart dan mencoba terhubung ke Wi-Fi.';
+    if (data.token) text += '\n\nToken API baru (salin ke pengaturan UI):\n' + data.token;
+    byId('result').textContent = text;
+  } catch (error) {
+    byId('result').textContent = 'Gagal: ' + error.message;
+    byId('save').disabled = false;
+  }
+});
+</script>
+</main></body></html>)rawliteral";
+
+void handleSetupPage(AsyncWebServerRequest* request) {
+  AsyncWebServerResponse* response =
+      request->beginResponse(200, "text/html; charset=utf-8", String(kSetupHtml));
+  if (response) {
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+  }
+}
+
+void restartAfterSetup(void* /*arg*/) {
+  vTaskDelay(pdMS_TO_TICKS(900));
+  ESP.restart();
+  vTaskDelete(nullptr);
+}
+
+void handleSetup(AsyncWebServerRequest* request) {
+  if (!wifiApActive()) {
+    if (s_oomRequest == request) {
+      s_oomRequest = nullptr;
+    }
+    freeBodyCtx(request);
+    sendError(request, 403, "setup_only_in_ap");
+    return;
+  }
+
+  if (s_oomRequest == request) {
+    s_oomRequest = nullptr;
+    freeBodyCtx(request);
+    sendError(request, 500, "internal");
+    return;
+  }
+
+  BodyCtx* ctx = static_cast<BodyCtx*>(request->_tempObject);
+  if (ctx == nullptr) {
+    sendError(request, 400, "invalid_json");
+    return;
+  }
+  if (ctx->tooLarge) {
+    freeBodyCtx(request);
+    sendError(request, 413, "payload_too_large");
+    return;
+  }
+  if (ctx->bad) {
+    freeBodyCtx(request);
+    sendError(request, 400, "invalid_json");
+    return;
+  }
+
+  JsonDocument doc;
+  DeserializationError err =
+      deserializeJson(doc, static_cast<const char*>(ctx->data), ctx->len);
+  freeBodyCtx(request);
+  if (err || !doc.is<JsonObjectConst>()) {
+    sendError(request, 400, "invalid_json");
+    return;
+  }
+
+  const String ssid = String(doc["ssid"] | "");
+  const String password = String(doc["password"] | "");
+  const String token = String(doc["token"] | "");
+
+  if (ssid.length() == 0 || ssid.length() > 32) {
+    sendError(request, 400, "invalid_ssid");
+    return;
+  }
+  if (password.length() < 8 || password.length() > 63) {
+    sendError(request, 400, "invalid_password");
+    return;
+  }
+  if (token.length() > 0 && (token.length() < 8 || token.length() > 64)) {
+    sendError(request, 400, "invalid_token");
+    return;
+  }
+
+  if (!settingsSaveWifi(ssid, password)) {
+    sendError(request, 500, "storage_error");
+    return;
+  }
+
+  String generatedToken;
+  if (token.length() > 0) {
+    if (!settingsSaveApiToken(token)) {
+      sendError(request, 500, "storage_error");
+      return;
+    }
+  } else if (settingsApiToken().length() == 0) {
+    generatedToken = settingsGenerateApiToken();
+    if (generatedToken.length() == 0) {
+      sendError(request, 500, "storage_error");
+      return;
+    }
+  }
+
+  JsonDocument response;
+  response["ok"] = true;
+  response["restart"] = true;
+  if (generatedToken.length() > 0) {
+    response["token"] = generatedToken;
+  }
+  String out;
+  serializeJson(response, out);
+  sendJson(request, 200, out);
+
+  if (xTaskCreate(restartAfterSetup, "setup_restart", 2048, nullptr, 1, nullptr) != pdPASS) {
+    Serial.println("[api] PERINGATAN: task restart setup gagal dibuat");
+  }
+}
+
+void handleWifiReset(AsyncWebServerRequest* request) {
+  if (!bearerAuthorized(request)) {
+    sendUnauthorized(request);
+    return;
+  }
+
+  if (!settingsSetForceAp()) {
+    sendError(request, 500, "storage_error");
+    return;
+  }
+
+  JsonDocument response;
+  response["ok"] = true;
+  response["restart"] = true;
+  String out;
+  serializeJson(response, out);
+  sendJson(request, 200, out);
+
+  if (xTaskCreate(restartAfterSetup, "wifi_reset", 2048, nullptr, 1, nullptr) != pdPASS) {
+    Serial.println("[api] PERINGATAN: task restart wifi reset gagal dibuat");
+  }
 }
 
 void handleStatus(AsyncWebServerRequest* request) {
@@ -515,9 +710,14 @@ bool apiBegin() {
 
   s_server.on(API_PATH_STATUS, HTTP_GET, handleStatus);
   s_server.on(API_PATH_EXECUTE, HTTP_POST, handleExecute, nullptr, handleExecuteBody);
+  s_server.on(API_PATH_SETUP_PAGE, HTTP_GET, handleSetupPage);
+  s_server.on(API_PATH_SETUP, HTTP_POST, handleSetup, nullptr, handleExecuteBody);
+  s_server.on(API_PATH_WIFI_RESET, HTTP_POST, handleWifiReset);
 #if ENABLE_CORS
   s_server.on(API_PATH_STATUS, HTTP_OPTIONS, handleOptions);
   s_server.on(API_PATH_EXECUTE, HTTP_OPTIONS, handleOptions);
+  s_server.on(API_PATH_SETUP, HTTP_OPTIONS, handleOptions);
+  s_server.on(API_PATH_WIFI_RESET, HTTP_OPTIONS, handleOptions);
 #endif
   s_server.onNotFound(handleStatic);
   s_server.begin();
@@ -526,10 +726,12 @@ bool apiBegin() {
 #if ENABLE_CORS
   Serial.println("[api] CORS aktif (Access-Control-Allow-Origin: *)");
 #endif
+  const String apiToken = settingsApiToken();
   Serial.printf("[api] API_TOKEN length (runtime): %u\n",
-                static_cast<unsigned>(strlen(API_TOKEN)));
-  if (API_TOKEN[0] == '\0') {
+                static_cast<unsigned>(apiToken.length()));
+  if (apiToken.length() == 0) {
     Serial.println("[api] PERINGATAN: API_TOKEN kosong; semua /api/* akan 401");
+    Serial.println("[api] Buka AP dan /setup untuk mengisi token");
   } else {
     Serial.println("[api] Bearer token aktif");
   }

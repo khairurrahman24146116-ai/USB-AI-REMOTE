@@ -8,6 +8,11 @@ const DEFAULT_BASE_URLS = {
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com/v1',
 };
+const SUPPORTED_STT_PROVIDERS = new Set(['none', 'openai', 'groq', 'openai-compatible']);
+const DEFAULT_STT_BASE_URLS = {
+  openai: 'https://api.openai.com/v1',
+  groq: 'https://api.groq.com/openai/v1',
+};
 
 function readString(env, key, fallback = '') {
   const value = env[key];
@@ -49,6 +54,21 @@ function loadConfig(env = process.env) {
   const esp32Token = readString(env, 'ESP32_TOKEN');
   assertDistinctTokens(bridgeToken, esp32Token);
 
+  const rawSttProvider = readString(env, 'STT_PROVIDER', 'openai').toLowerCase() || 'openai';
+  const sttProvider = rawSttProvider === 'openai-compatible' ? 'openai' : rawSttProvider;
+  if (!SUPPORTED_STT_PROVIDERS.has(sttProvider)) {
+    throw new Error(`STT_PROVIDER tidak didukung: ${sttProvider}`);
+  }
+
+  const sttConfiguredKey = readString(env, 'STT_API_KEY');
+  const canReuseOpenAiKey = provider === 'openai' && sttProvider === 'openai' && !configuredBaseUrl;
+  const sttApiKey = sttConfiguredKey || (canReuseOpenAiKey ? apiKey : '');
+  const sttModel = readString(env, 'STT_MODEL') || (sttProvider === 'groq' ? 'whisper-large-v3-turbo' : 'whisper-1');
+  const sttConfiguredBaseUrl = readString(env, 'STT_BASE_URL').replace(/\/+$/, '');
+  const sttBaseUrl = sttConfiguredBaseUrl || DEFAULT_STT_BASE_URLS[sttProvider] || '';
+  const sttLanguage = readString(env, 'STT_LANGUAGE', 'id') || 'id';
+  const sttEnabled = sttProvider !== 'none' && Boolean(sttApiKey && sttBaseUrl && sttModel);
+
   const config = {
     port: readInt(env, 'PORT', 3000, 1, 65535),
     bridgeToken,
@@ -59,12 +79,22 @@ function loadConfig(env = process.env) {
     maxReplyChars: readInt(env, 'BRIDGE_MAX_REPLY_CHARS', 2000, 100, 5000),
     maxHistoryMessages: readInt(env, 'BRIDGE_MAX_HISTORY_MESSAGES', 6, 0, 20),
     maxHistoryChars: readInt(env, 'BRIDGE_MAX_HISTORY_CHARS', 2000, 0, 8000),
+    audioLimitBytes: readInt(env, 'BRIDGE_AUDIO_LIMIT_BYTES', 4000000, 65536, 25000000),
     llm: Object.freeze({
       provider,
       apiKey,
       model,
       baseUrl,
       timeoutMs: readInt(env, 'LLM_TIMEOUT_MS', 20000, 1000, 120000),
+    }),
+    stt: Object.freeze({
+      enabled: sttEnabled,
+      provider: sttProvider,
+      apiKey: sttApiKey,
+      model: sttModel,
+      baseUrl: sttBaseUrl,
+      language: sttLanguage,
+      timeoutMs: readInt(env, 'STT_TIMEOUT_MS', 30000, 1000, 120000),
     }),
     esp32: Object.freeze({
       baseUrl: readString(env, 'ESP32_BASE_URL', 'http://192.168.4.1'),
@@ -77,6 +107,8 @@ function loadConfig(env = process.env) {
 
 module.exports = {
   DEFAULT_BASE_URLS,
+  DEFAULT_STT_BASE_URLS,
   SUPPORTED_PROVIDERS,
+  SUPPORTED_STT_PROVIDERS,
   loadConfig,
 };

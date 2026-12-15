@@ -34,6 +34,8 @@ function createMockServer(options = {}) {
   };
 
   const defaults = {
+    voiceTranscript: 'buka laragon',
+    voiceReply: '',
     hid: true,
     mode: 'STA',
     ip: '192.168.4.1',
@@ -67,6 +69,24 @@ function createMockServer(options = {}) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Length', Buffer.byteLength(text));
     res.end(text);
+  }
+
+  function readRaw(req, limit = 8192) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let size = 0;
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > limit) {
+          reject(new Error('payload_too_large'));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
   }
 
   function readJson(req, limit = 8192) {
@@ -224,6 +244,32 @@ function createMockServer(options = {}) {
     });
   }
 
+  async function handleVoice(req, res) {
+    if (!authorized(req, opts.bridgeToken)) {
+      sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      return;
+    }
+    let body;
+    try {
+      body = await readRaw(req, 5000000);
+    } catch (error) {
+      const code = error && error.message === 'payload_too_large' ? 'payload_too_large' : 'invalid_audio';
+      sendJson(res, code === 'payload_too_large' ? 413 : 400, { ok: false, error: code });
+      return;
+    }
+    requests.push({ route: 'voice', at: Date.now(), size: body.length, contentType: req.headers['content-type'] || '' });
+    if (state.chatDelayMs > 0) await sleep(state.chatDelayMs);
+    if (state.chatErrorStatus) {
+      sendJson(res, state.chatErrorStatus, { ok: false, error: state.chatError });
+      return;
+    }
+    sendJson(res, 200, {
+      transcript: state.voiceTranscript || 'perintah suara',
+      reply: state.voiceReply || state.chatReply,
+      actions: Array.isArray(state.chatActions) ? state.chatActions : [],
+    });
+  }
+
   const server = http.createServer(async (req, res) => {
     setCors(res);
 
@@ -266,8 +312,13 @@ function createMockServer(options = {}) {
         return;
       }
 
-      if (pathname === '/api/chat' && req.method === 'POST') {
+      if ((pathname === '/api/chat' || pathname === '/chat') && req.method === 'POST') {
         await handleChat(req, res);
+        return;
+      }
+
+      if ((pathname === '/api/voice' || pathname === '/voice') && req.method === 'POST') {
+        await handleVoice(req, res);
         return;
       }
 

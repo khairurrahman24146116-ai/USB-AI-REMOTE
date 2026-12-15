@@ -17,7 +17,7 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function openPage(stateOverrides = {}, settingsOverrides = {}) {
+async function openPage(stateOverrides = {}, settingsOverrides = {}, extraInit = null) {
   mock.reset(stateOverrides);
   const settings = {
     espIp: '',
@@ -39,6 +39,9 @@ async function openPage(stateOverrides = {}, settingsOverrides = {}) {
       // localStorage bisa diblokir; halaman tetap harus memakai default.
     }
   }, settings);
+  if (extraInit) {
+    await context.addInitScript(extraInit);
+  }
 
   const page = await context.newPage();
   const external = [];
@@ -604,6 +607,131 @@ test('aksi gagal (ok:false) menghentikan antrean', async () => {
     assert.equal(events.length, 2);
     assert.deepEqual(events.map((item) => item.action.key), ['VOL_UP', 'VOL_DOWN']);
     assert.equal(events.some((item) => item.action.key === 'MUTE'), false);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('voice note VN direkam lalu dikirim ke /api/voice cloud bridge', async () => {
+  const ctx = await openPage(
+    { chatReply: 'Membuka Laragon.', chatActions: [] },
+    {},
+    () => {
+      window.__vnTest = { started: 0, stopped: 0 };
+      class FakeUtterance { constructor(text) { this.text = text; } }
+      window.SpeechSynthesisUtterance = FakeUtterance;
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speak() {}, cancel() {}, getVoices() { return []; } } });
+      class FakeRecorder {
+        constructor(stream, options) { this.state = 'inactive'; this.mimeType = options?.mimeType || 'audio/webm'; this.ondataavailable = null; this.onstop = null; window.__vnTest.recorder = this; }
+        start() { this.state = 'recording'; window.__vnTest.started += 1; }
+        stop() { this.state = 'inactive'; window.__vnTest.stopped += 1; this.ondataavailable?.({ data: new Blob(['fake'], { type: this.mimeType }) }); this.onstop?.(); }
+      }
+      window.MediaRecorder = FakeRecorder;
+      window.MediaRecorder.isTypeSupported = () => true;
+      const stream = { getTracks: () => [{ stop() {} }] };
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => stream } });
+    },
+  );
+  try {
+    const { page } = ctx;
+    await waitConnected(page);
+    await page.locator('#vnBtn').click();
+    await page.waitForFunction(() => window.__vnTest.started === 1);
+    await page.locator('#vnBtn').click();
+    await page.waitForFunction(() => window.__vnTest.stopped === 1);
+    await page.waitForFunction(() => document.getElementById('chatLog')?.textContent.includes('Membuka Laragon.'), null, { timeout: 8000 });
+    const voices = mock.requests.filter((item) => item.route === 'voice');
+    const chats = mock.requests.filter((item) => item.route === 'chat');
+    assert.equal(voices.length, 1);
+    assert.equal(chats.length, 0);
+    assert.equal(voices[0].size > 0, true);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('voice: perintah suara dikirim dan jawaban dibacakan, TTS bisa dimatikan', async () => {
+  const ctx = await openPage(
+    { chatReply: 'Membuka Notepad.', chatActions: [] },
+    {},
+    () => {
+      window.__voiceTest = { spoken: [], started: 0, canceled: 0 };
+      class FakeUtterance {
+        constructor(text) {
+          this.text = text;
+        }
+      }
+      window.SpeechSynthesisUtterance = FakeUtterance;
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        value: {
+          speak(utterance) {
+            window.__voiceTest.spoken.push(utterance.text);
+          },
+          cancel() {
+            window.__voiceTest.canceled += 1;
+          },
+          getVoices() {
+            return [{ lang: 'id-ID', name: 'Fake Indonesia' }];
+          },
+        },
+      });
+      class FakeRecognition {
+        start() {
+          window.__voiceTest.started += 1;
+          setTimeout(() => {
+            this.onstart?.();
+            const result = [{ transcript: 'buka notepad' }];
+            result.isFinal = true;
+            this.onresult?.({ resultIndex: 0, results: [result] });
+            this.onend?.();
+          }, 20);
+        }
+
+        stop() {
+          this.onend?.();
+        }
+      }
+      window.SpeechRecognition = FakeRecognition;
+      delete window.webkitSpeechRecognition;
+    },
+  );
+
+  try {
+    const { page, errors } = ctx;
+    await waitConnected(page);
+    assert.equal(await page.locator('#ttsBtn').getAttribute('aria-pressed'), 'true');
+
+    await page.locator('#micBtn').click();
+    await page.waitForFunction(() => window.__voiceTest.started === 1);
+    await page.waitForFunction(
+      () => document.getElementById('chatLog')?.textContent.includes('Membuka Notepad.'),
+      null,
+      { timeout: 8000 },
+    );
+    await page.waitForFunction(
+      () => window.__voiceTest.spoken.some((text) => text.includes('Membuka Notepad.')),
+      null,
+      { timeout: 8000 },
+    );
+
+    const chats = mock.requests.filter((item) => item.route === 'chat');
+    assert.equal(chats.length, 1);
+    assert.equal(chats[0].prompt, 'buka notepad');
+
+    await page.locator('#ttsBtn').click();
+    assert.equal(await page.locator('#ttsBtn').getAttribute('aria-pressed'), 'false');
+    const spokenBefore = await page.evaluate(() => window.__voiceTest.spoken.length);
+
+    await sendPrompt(page, 'Naikkan volume');
+    for (let i = 0; i < 80; i += 1) {
+      if (mock.requests.filter((item) => item.route === 'chat').length >= 2) break;
+      await wait(100);
+    }
+    assert.equal(mock.requests.filter((item) => item.route === 'chat').length, 2);
+    await wait(250);
+    assert.equal(await page.evaluate(() => window.__voiceTest.spoken.length), spokenBefore);
+    assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
   }

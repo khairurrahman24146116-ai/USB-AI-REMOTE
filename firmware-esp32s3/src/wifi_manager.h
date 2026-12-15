@@ -23,5 +23,8 @@ String wifiIp();
 // Mode saat ini.
 LinkMode wifiMode();
 
+// AP fallback sedang aktif (bisa true bersamaan dengan STA terhubung).
+bool wifiApActive();
+
 // Nama mode untuk log/status: "NONE", "STA", "AP".
 const char* wifiModeName();

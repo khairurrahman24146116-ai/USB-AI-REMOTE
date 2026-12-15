@@ -14,6 +14,11 @@ test('default memakai provider mock tanpa API key', () => {
   assert.equal(config.llm.model, 'mock');
   assert.equal(config.llm.apiKey, '');
   assert.equal(config.llm.baseUrl, '');
+  assert.equal(config.stt.provider, 'openai');
+  assert.equal(config.stt.enabled, false);
+  assert.equal(config.stt.model, 'whisper-1');
+  assert.equal(config.stt.baseUrl, 'https://api.openai.com/v1');
+  assert.equal(config.audioLimitBytes, 4000000);
 });
 
 test('provider nyata wajib punya API key dan model', () => {

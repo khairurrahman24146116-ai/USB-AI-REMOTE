@@ -8,6 +8,15 @@ import {
 import { MACROS, runMacro } from './macros.js';
 import { LOCAL_BADGE, matchLocalCommand } from './local.js';
 import { createTouchpad } from './touchpad.js';
+import {
+  createSpeechInput,
+  createSpeechOutput,
+  createVoiceRecorder,
+  describeSpeechError,
+  isRecordingSupported,
+  isSpeechInputSupported,
+  speechInputHint,
+} from './voice.js';
 import * as ui from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +38,9 @@ const state = {
   chatBusy: false,
   chatHistory: [],
   touchpad: null,
+  speech: null,
+  voiceInput: null,
+  voiceRecorder: null,
 };
 
 const MAX_HISTORY_MESSAGES = 6;
@@ -162,6 +174,23 @@ async function testConnection() {
   }
 }
 
+async function resetWifi() {
+  const button = $('resetWifi');
+  if (!window.confirm('ESP32 akan restart ke mode AP. Sambungkan ke Wi-Fi USB-AI-REMOTE lalu buka http://192.168.4.1/setup. Lanjutkan?')) {
+    return;
+  }
+
+  ui.setButtonBusy(button, true);
+  try {
+    await api.resetWifi(state.settings);
+    ui.showToast('ESP32 restart ke mode AP. Sambungkan ke USB-AI-REMOTE.', 'ok', 5000);
+  } catch (error) {
+    ui.showToast(api.describeError(error), 'err');
+  } finally {
+    ui.setButtonBusy(button, false);
+  }
+}
+
 function saveConnectionSettings() {
   state.settings = saveSettings({
     ...ui.readSettingsForm(),
@@ -245,9 +274,31 @@ async function executeChatActions(actions) {
   void pollStatus();
 }
 
+function speakReply(text) {
+  if (state.speech) state.speech.speak(text);
+}
+
+function updateTtsButton() {
+  const button = $('ttsBtn');
+  if (!button) return;
+  const supported = Boolean(state.speech?.supported);
+  const enabled = supported && state.speech.isEnabled();
+  button.disabled = !supported;
+  button.classList.toggle('opacity-40', !supported);
+  button.classList.toggle('text-cyan-300', enabled);
+  button.classList.toggle('text-slate-500', !enabled);
+  button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+  button.title = supported
+    ? (enabled ? 'Matikan suara jawaban' : 'Aktifkan suara jawaban')
+    : 'Browser tidak mendukung suara jawaban';
+  const icon = button.querySelector('use');
+  if (icon) icon.setAttribute('href', enabled ? '#i-volume-2' : '#i-volume-x');
+}
+
 async function runLocalPrompt(prompt) {
   const local = matchLocalCommand(prompt);
   ui.addChatMessage('ai', local.reply, { badge: LOCAL_BADGE });
+  speakReply(local.reply);
   if (local.actions.length) {
     await executeChatActions(local.actions);
   }
@@ -257,6 +308,7 @@ async function sendChatPrompt(rawPrompt) {
   const prompt = String(rawPrompt ?? '').trim();
   if (!prompt || state.chatBusy) return;
 
+  if (state.speech) state.speech.cancel();
   const form = $('chatForm');
   const input = $('chatInput');
   const sendButton = form ? form.querySelector('button[type="submit"]') : null;
@@ -283,6 +335,7 @@ async function sendChatPrompt(rawPrompt) {
       rememberChat('user', prompt);
       rememberChat('assistant', result.reply || 'Selesai.');
       ui.addChatMessage('ai', result.reply || 'Selesai.');
+      speakReply(result.reply || 'Selesai.');
       await executeChatActions(result.actions || []);
     } catch (error) {
       typing.remove();
@@ -302,54 +355,160 @@ async function sendChatPrompt(rawPrompt) {
   }
 }
 
-function setupVoice() {
-  const button = $('micBtn');
-  if (!button) return;
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    button.classList.add('opacity-40');
-    button.addEventListener('click', () => ui.showToast('Voice tidak didukung browser ini', 'err'));
+async function sendVoiceNote(audioBlob, durationMs = 0) {
+  if (!audioBlob || audioBlob.size === 0 || state.chatBusy) return;
+  if (!state.settings.aiEndpoint) {
+    ui.showToast('Endpoint AI belum diisi di Pengaturan', 'err');
     return;
   }
 
-  const recognition = new SpeechRecognition();
-  recognition.lang = 'id-ID';
-  recognition.interimResults = false;
-  let listening = false;
-
-  recognition.onresult = (event) => {
-    const input = $('chatInput');
-    if (input) input.value = event.results[0][0].transcript || '';
-  };
-  recognition.onend = () => {
-    listening = false;
-    button.classList.remove('glow-cyan', 'bg-cyan-400/20');
-    const input = $('chatInput');
-    const value = input ? input.value.trim() : '';
-    if (value) {
-      const form = $('chatForm');
-      if (form) form.requestSubmit();
+  if (state.speech) state.speech.cancel();
+  const seconds = Math.max(1, Math.round(durationMs / 1000));
+  ui.addChatMessage('user', `Voice note (${seconds} dtk)`);
+  const typing = ui.addTyping();
+  state.chatBusy = true;
+  try {
+    const result = await api.sendVoice(state.settings, audioBlob);
+    typing.remove();
+    ui.setStatus('ai', 'on');
+    if (result.transcript) {
+      rememberChat('user', result.transcript);
+      ui.addChatMessage('ai', `Terdengar: ${result.transcript}`, { variant: 'status' });
     }
-  };
-  recognition.onerror = () => {
-    listening = false;
-    button.classList.remove('glow-cyan', 'bg-cyan-400/20');
-    ui.showToast('Voice error', 'err');
-  };
+    rememberChat('assistant', result.reply || 'Selesai.');
+    ui.addChatMessage('ai', result.reply || 'Selesai.');
+    speakReply(result.reply || 'Selesai.');
+    await executeChatActions(result.actions || []);
+  } catch (error) {
+    typing.remove();
+    const code = api.errorCode(error);
+    if (code === 'network' || code === 'timeout') ui.setStatus('ai', 'off');
+    ui.addChatMessage('ai', `VN gagal: ${api.describeError(error)}`, { variant: 'error' });
+    ui.showToast(api.describeError(error), 'err', 4200);
+  } finally {
+    state.chatBusy = false;
+  }
+}
+
+function setupVoiceNote() {
+  const button = $('vnBtn');
+  if (!button) return;
+  if (!isRecordingSupported()) {
+    button.classList.add('opacity-40');
+    button.addEventListener('click', () => {
+      ui.showToast(window.isSecureContext ? 'Perekaman VN tidak didukung browser ini' : speechInputHint(), 'err', 5000);
+    });
+    return;
+  }
+
+  state.voiceRecorder = createVoiceRecorder({
+    maxMs: 60000,
+    onStart: () => {
+      state.speech?.cancel();
+      button.classList.add('glow-cyan', 'bg-emerald-400/20');
+      button.setAttribute('aria-pressed', 'true');
+      ui.showToast('Merekam VN... tekan lagi untuk kirim.', 'ok', 1800);
+    },
+    onStop: (blob, durationMs) => {
+      button.classList.remove('glow-cyan', 'bg-emerald-400/20');
+      button.setAttribute('aria-pressed', 'false');
+      void sendVoiceNote(blob, durationMs);
+    },
+    onError: (message) => {
+      button.classList.remove('glow-cyan', 'bg-emerald-400/20');
+      button.setAttribute('aria-pressed', 'false');
+      ui.showToast(message || 'Perekaman VN gagal', 'err', 4200);
+    },
+  });
+
   button.addEventListener('click', () => {
-    if (listening) {
-      recognition.stop();
+    if (!state.voiceRecorder) return;
+    if (state.voiceRecorder.isRecording()) {
+      state.voiceRecorder.stop();
       return;
     }
-    listening = true;
-    button.classList.add('glow-cyan', 'bg-cyan-400/20');
-    try {
-      recognition.start();
-    } catch {
-      listening = false;
-      button.classList.remove('glow-cyan', 'bg-cyan-400/20');
-      ui.showToast('Voice gagal dimulai', 'err');
+    if (state.chatBusy) return;
+    if (!window.isSecureContext) {
+      ui.showToast(speechInputHint(), 'warn', 5000);
     }
+    void state.voiceRecorder.start();
+  });
+}
+
+function setVoiceButtonListening(button, listening) {
+  if (!button) return;
+  button.classList.toggle('glow-cyan', listening);
+  button.classList.toggle('bg-cyan-400/20', listening);
+  button.setAttribute('aria-pressed', listening ? 'true' : 'false');
+}
+
+function setupVoice() {
+  state.speech = createSpeechOutput({ lang: 'id-ID' });
+  const ttsButton = $('ttsBtn');
+  if (ttsButton) {
+    ttsButton.addEventListener('click', () => {
+      if (!state.speech?.supported) return;
+      const enabled = state.speech.setEnabled(!state.speech.isEnabled());
+      updateTtsButton();
+      ui.showToast(enabled ? 'Suara jawaban aktif' : 'Suara jawaban dimatikan', 'ok');
+    });
+  }
+  updateTtsButton();
+
+  const button = $('micBtn');
+  if (!button) return;
+  if (!isSpeechInputSupported()) {
+    button.classList.add('opacity-40');
+    button.addEventListener('click', () => {
+      ui.showToast(
+        window.isSecureContext
+          ? 'Voice command tidak didukung browser ini'
+          : speechInputHint(),
+        'err',
+        5000,
+      );
+    });
+    return;
+  }
+
+  const input = $('chatInput');
+  state.voiceInput = createSpeechInput({
+    lang: 'id-ID',
+    onTranscript: (transcript) => {
+      if (input) input.value = transcript;
+    },
+    onStart: () => {
+      state.speech?.cancel();
+      setVoiceButtonListening(button, true);
+      if (window.isSecureContext) ui.showToast('Mendengarkan... ucapkan perintah.', 'ok', 1800);
+    },
+    onEnd: (transcript) => {
+      setVoiceButtonListening(button, false);
+      const value = String(transcript ?? '').trim();
+      if (value) {
+        const form = $('chatForm');
+        if (form) form.requestSubmit();
+      }
+    },
+    onError: (message, code) => {
+      setVoiceButtonListening(button, false);
+      if (code === 'aborted') return;
+      const type = code === 'no-speech' ? 'warn' : 'err';
+      ui.showToast(message || describeSpeechError(code), type, 4600);
+    },
+  });
+
+  button.addEventListener('click', () => {
+    if (!state.voiceInput) return;
+    if (state.voiceInput.isListening()) {
+      state.voiceInput.stop();
+      return;
+    }
+    state.speech?.cancel();
+    if (!window.isSecureContext) {
+      ui.showToast(speechInputHint(), 'warn', 5000);
+    }
+    state.voiceInput.start();
   });
 }
 
@@ -488,6 +647,8 @@ function bindEvents() {
   if (saveButton) saveButton.addEventListener('click', saveConnectionSettings);
   const testButton = $('testConnection');
   if (testButton) testButton.addEventListener('click', testConnection);
+  const resetWifiButton = $('resetWifi');
+  if (resetWifiButton) resetWifiButton.addEventListener('click', resetWifi);
 
   const form = $('chatForm');
   if (form) {
@@ -517,6 +678,7 @@ async function init() {
   ui.setTab('chat');
   bindEvents();
   setupVoice();
+  setupVoiceNote();
   setupMacros();
   setupTouchpad();
   setupMouseButtons();

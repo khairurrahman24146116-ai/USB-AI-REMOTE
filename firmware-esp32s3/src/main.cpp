@@ -2,6 +2,7 @@
 // STATUS: Langkah 3.3 (wifi_manager + hid_controller + api_server).
 #include <Arduino.h>
 #include "config.h"
+#include "device_settings.h"
 #include "wifi_manager.h"
 #include "hid_controller.h"
 #include "api_server.h"
@@ -11,6 +12,7 @@ void setup() {
   delay(200);
   Serial.println("[USB-AI-REMOTE] boot");
 
+  settingsBegin();
   const bool wifiOk = wifiBegin();
   Serial.printf("[main] wifi ok=%d mode=%s ip=%s\n", wifiOk ? 1 : 0, wifiModeName(),
                 wifiIp().c_str());

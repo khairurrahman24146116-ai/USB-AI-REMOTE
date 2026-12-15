@@ -3,6 +3,7 @@
 // STATUS: Langkah 3.3. Dikompilasi, belum diuji di board.
 #include "wifi_manager.h"
 #include "config.h"
+#include "device_settings.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 
@@ -25,6 +26,7 @@
 static bool s_apActive = false;
 static bool s_mdnsStarted = false;
 static bool s_lastStaUp = false;
+static bool s_forceAp = false;
 static unsigned long s_lastStaAttempt = 0;
 static unsigned long s_lastMdnsAttempt = 0;
 
@@ -34,18 +36,20 @@ static bool validApPassword() {
 }
 
 static bool startSta() {
-  if (strlen(WIFI_SSID) == 0) {
+  const String ssid = settingsWifiSsid();
+  const String pass = settingsWifiPass();
+  if (ssid.length() == 0) {
     Serial.println("[wifi] WIFI_SSID kosong; STA dilewati");
     return false;
   }
 
-  Serial.printf("[wifi] STA ke \"%s\" (timeout %u ms)\n", WIFI_SSID,
+  Serial.printf("[wifi] STA ke \"%s\" (timeout %u ms)\n", ssid.c_str(),
                 (unsigned)WIFI_CONNECT_TIMEOUT_MS);
 
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.begin(ssid.c_str(), pass.c_str());
 
   const unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_CONNECT_TIMEOUT_MS) {
@@ -97,9 +101,15 @@ bool wifiBegin() {
   s_lastStaUp = false;
   s_lastStaAttempt = 0;
   s_lastMdnsAttempt = 0;
+  s_forceAp = false;
 
+  settingsBegin();
   WiFi.persistent(false);
-  if (startSta()) {
+
+  s_forceAp = settingsTakeForceAp();
+  if (s_forceAp) {
+    Serial.println("[wifi] mode AP provisioning dipaksa");
+  } else if (startSta()) {
     return true;
   }
 
@@ -122,11 +132,12 @@ void wifiLoop() {
   s_lastStaUp = staUp;
 
   // Retry STA berkala selama AP fallback aktif. AP tetap menyala.
-  if (s_apActive && !staUp && strlen(WIFI_SSID) > 0 &&
+  const String ssid = settingsWifiSsid();
+  if (!s_forceAp && s_apActive && !staUp && ssid.length() > 0 &&
       millis() - s_lastStaAttempt >= WIFI_RETRY_INTERVAL_MS) {
     s_lastStaAttempt = millis();
-    Serial.printf("[wifi] retry STA ke \"%s\"\n", WIFI_SSID);
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    Serial.printf("[wifi] retry STA ke \"%s\"\n", ssid.c_str());
+    WiFi.begin(ssid.c_str(), settingsWifiPass().c_str());
   }
 
   // mDNS sebagai opsi tambahan; dicoba ulang berkala bila gagal.
@@ -163,6 +174,8 @@ LinkMode wifiMode() {
   }
   return LINK_NONE;
 }
+
+bool wifiApActive() { return s_apActive; }
 
 const char* wifiModeName() {
   switch (wifiMode()) {

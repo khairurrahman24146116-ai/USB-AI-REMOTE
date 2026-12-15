@@ -39,6 +39,18 @@ Isi `BRIDGE_TOKEN` yang kuat. `BRIDGE_TOKEN` harus berbeda dari `ESP32_TOKEN`.
 
 Tanpa token. Respons: `{ "ok": true, "provider": "mock", "mock": true }`.
 
+### `POST /api/voice`
+
+Auth: `Authorization: Bearer <BRIDGE_TOKEN>`. Body: audio mentah (`audio/webm`, `audio/ogg`, `audio/mp4`, `audio/wav`, `audio/mpeg`, atau `application/octet-stream`) dengan batas `BRIDGE_AUDIO_LIMIT_BYTES`.
+
+Respons sukses:
+
+```json
+{ "transcript": "buka notepad", "reply": "Membuka Notepad.", "actions": [] }
+```
+
+Error: `401 unauthorized`, `400 invalid_audio`, `400 unsupported_audio`, `413 payload_too_large`, `413 transcript_too_large`, `503 stt_not_configured`, `502 stt_error`, `502 transcript_empty`.
+
 ### `POST /api/chat`
 
 Auth: `Authorization: Bearer <BRIDGE_TOKEN>` **atau** field `token` di body JSON.
@@ -101,9 +113,8 @@ Teks `type` harus ASCII; non-ASCII ditolak.
 
 ## Serverless
 
-`api/chat.js` mengekspor Express app yang sama. `vercel.json` merutekan request
-ke fungsi tersebut. Ini **belum diuji deploy**; isi environment variable yang
-sama di platform. Jangan deploy sebelum checkpoint disetujui.
+`api/chat.js` dan `api/voice.js` mengekspor Express app yang sama. `vercel.json` merutekan request
+ke fungsi tersebut. Ini **belum diuji deploy**; isi environment variable yang sama di platform (termasuk `STT_*` untuk VN).
 
 ## OpenClaw
 
