@@ -1,0 +1,172 @@
+/* app.css - gaya non-Tailwind yang dipertahankan dari desain awal. */
+:root {
+  --bg: #090d16;
+  --cyan: #22d3ee;
+  --indigo: #818cf8;
+}
+
+html,
+body {
+  background: var(--bg);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #e2e8f0;
+}
+
+.bg-grid {
+  background-image:
+    radial-gradient(600px 300px at 80% -10%, rgba(99, 102, 241, 0.22), transparent 60%),
+    radial-gradient(500px 300px at -10% 10%, rgba(34, 211, 238, 0.16), transparent 60%);
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glow-cyan {
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.35);
+}
+
+.glow-text {
+  text-shadow: 0 0 14px rgba(34, 211, 238, 0.6);
+}
+
+.tap {
+  transition: transform 0.08s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.tap:active {
+  transform: scale(0.94);
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.5);
+  background: rgba(34, 211, 238, 0.14);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+}
+
+.dot.on {
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+}
+
+.dot.off {
+  background: #f87171;
+  box-shadow: 0 0 8px #f87171;
+}
+
+.dot.wait {
+  background: #fbbf24;
+  box-shadow: 0 0 8px #fbbf24;
+  animation: pulse 1s infinite;
+}
+
+.pad {
+  background-image: radial-gradient(rgba(34, 211, 238, 0.18) 1px, transparent 1px);
+  background-size: 18px 18px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.tab-view {
+  display: none;
+}
+
+.tab-view.active {
+  display: flex;
+}
+
+.bubble-in {
+  animation: pop 0.22s ease-out;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.typing span {
+  animation: blink 1.2s infinite;
+}
+
+.typing span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes blink {
+  0%,
+  60%,
+  100% {
+    opacity: 0.2;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+input,
+textarea {
+  font-size: 16px; /* mencegah zoom iOS */
+}
+
+/* Ikon Lucide inline; warna mengikuti currentColor. */
+.icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+.status-meta {
+  min-height: 14px;
+}
+
+.action-fail {
+  border-color: rgba(248, 113, 113, 0.45) !important;
+  color: #fca5a5 !important;
+}
+
+.modal-panel {
+  background: #0d1322;
+}
+
+.toast-panel {
+  background: rgba(13, 19, 34, 0.94);
+}
+
+.local-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 1px 8px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 9999px;
+  background: rgba(251, 191, 36, 0.12);
+  color: #fde68a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}

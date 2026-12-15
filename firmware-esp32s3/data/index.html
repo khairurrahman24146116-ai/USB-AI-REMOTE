@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<meta name="theme-color" content="#090d16" />
+<title>USB AI Remote</title>
+<link rel="stylesheet" href="assets/css/tailwind.css" />
+<link rel="stylesheet" href="assets/css/app.css" />
+</head>
+<body class="bg-grid min-h-screen">
+<div id="app" class="max-w-md mx-auto h-[100dvh] flex flex-col relative">
+
+  <!-- ============ HEADER ============ -->
+  <header class="px-4 pt-4 pb-3 shrink-0">
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight glow-text text-cyan-300">USB AI Remote</h1>
+        <span class="inline-flex items-center gap-1 mt-1 text-[10px] font-mono px-2 py-0.5 rounded-full border border-indigo-400/40 text-indigo-300 bg-indigo-500/10 shadow-[0_0_10px_rgba(129,140,248,.35)]">
+          <svg class="w-3 h-3" aria-hidden="true"><use href="#i-cpu"></use></svg> ESP32-S3 HID
+        </span>
+      </div>
+      <button id="openSettings" type="button" class="tap glass w-10 h-10 rounded-xl flex items-center justify-center" aria-label="Pengaturan">
+        <svg class="w-5 h-5 text-cyan-300" aria-hidden="true"><use href="#i-settings"></use></svg>
+      </button>
+    </div>
+    <div class="flex gap-2 mt-3 text-xs">
+      <div class="glass rounded-full px-3 py-1.5 flex items-center gap-2 min-w-0">
+        <span id="dotEsp" class="dot wait"></span><span id="txtEsp" class="truncate">ESP32: ...</span>
+      </div>
+      <div class="glass rounded-full px-3 py-1.5 flex items-center gap-2 min-w-0">
+        <span id="dotAi" class="dot wait"></span><span id="txtAi" class="truncate">AI Bridge: ...</span>
+      </div>
+    </div>
+    <div id="espMeta" class="status-meta mt-1 text-[10px] font-mono text-slate-500">-</div>
+    <div id="hidWarn" class="mt-2 hidden items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200" role="status">
+      <svg class="w-4 h-4 mt-0.5" aria-hidden="true"><use href="#i-triangle-alert"></use></svg>
+      <span id="hidWarnText">HID belum siap. Periksa koneksi USB ESP32 ke PC target.</span>
+    </div>
+  </header>
+
+  <!-- ============ MAIN ============ -->
+  <main class="flex-1 min-h-0 px-4 relative">
+
+    <!-- TAB 1: AI CHAT -->
+    <section id="tab-chat" class="tab-view active flex-col h-full">
+      <div id="chatLog" class="flex-1 overflow-y-auto space-y-3 pb-2">
+        <div class="glass rounded-2xl p-3 text-sm bubble-in">
+          <p class="text-cyan-300 font-semibold mb-1">Agent ready</p>
+          <p class="text-slate-300">Ketik atau ucapkan perintah, mis. <i>"Buka Notepad dan tulis ringkasan rapat"</i>. Tanpa Endpoint AI, perintah sederhana tetap jalan dalam mode lokal (tanpa AI) di UI ini.</p>
+        </div>
+      </div>
+      <div class="shrink-0 pb-2">
+        <div id="chips" class="flex gap-2 overflow-x-auto py-2"></div>
+        <form id="chatForm" class="flex items-end gap-2">
+          <button type="button" id="micBtn" class="tap glass w-11 h-11 rounded-xl flex items-center justify-center shrink-0" aria-label="Input suara">
+            <svg class="w-5 h-5 text-indigo-300" aria-hidden="true"><use href="#i-mic"></use></svg>
+          </button>
+          <input id="chatInput" autocomplete="off" placeholder="Perintah (mode lokal / AI)..." class="flex-1 h-11 rounded-xl bg-white/5 border border-white/10 px-3 outline-none focus:border-cyan-400/60 placeholder-slate-500" />
+          <button type="submit" class="tap w-11 h-11 rounded-xl bg-cyan-400 text-slate-900 flex items-center justify-center glow-cyan shrink-0" aria-label="Kirim">
+            <svg class="w-5 h-5" aria-hidden="true"><use href="#i-send"></use></svg>
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 2: MACROS -->
+    <section id="tab-macros" class="tab-view flex-col h-full overflow-y-auto pb-2">
+      <p class="text-xs text-slate-400 mb-3">Dikirim langsung ke ESP32-S3 - tidak butuh AI.</p>
+      <div id="macroGrid" class="grid grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- TAB 3: TOUCHPAD -->
+    <section id="tab-pad" class="tab-view flex-col h-full overflow-y-auto pb-2 gap-3">
+      <div id="pad" class="pad glass rounded-2xl h-56 shrink-0 flex items-center justify-center relative select-none">
+        <span class="text-xs text-slate-500 pointer-events-none">Geser jari untuk gerakkan kursor - ketuk = klik kiri</span>
+        <span id="padStat" class="absolute bottom-2 right-3 text-[10px] font-mono text-cyan-400/70">dx:0 dy:0</span>
+      </div>
+      <div class="grid grid-cols-4 gap-2">
+        <button type="button" class="tap glass rounded-xl py-3 text-sm" data-mouse-click="left">Left</button>
+        <button type="button" class="tap glass rounded-xl py-3 text-sm" data-mouse-click="right">Right</button>
+        <button type="button" class="tap glass rounded-xl py-3 flex justify-center" data-mouse-scroll="3" aria-label="Scroll up">
+          <svg class="w-5 h-5" aria-hidden="true"><use href="#i-chevrons-up"></use></svg>
+        </button>
+        <button type="button" class="tap glass rounded-xl py-3 flex justify-center" data-mouse-scroll="-3" aria-label="Scroll down">
+          <svg class="w-5 h-5" aria-hidden="true"><use href="#i-chevrons-down"></use></svg>
+        </button>
+      </div>
+      <div class="flex items-center gap-3 text-xs text-slate-400">
+        <span>Sensitivitas</span>
+        <input id="sens" type="range" min="1" max="4" step="0.5" value="2" class="flex-1 accent-cyan-400" />
+        <span id="sensVal" class="font-mono w-6">2</span>
+      </div>
+      <div class="glass rounded-2xl p-3">
+        <label class="text-xs text-slate-400" for="typeBox">Direct type ke PC</label>
+        <textarea id="typeBox" rows="2" placeholder="Teks yang akan diketik lewat USB HID..." class="mt-1 w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2 outline-none focus:border-cyan-400/60 placeholder-slate-500 resize-none"></textarea>
+        <div class="flex gap-2 mt-2">
+          <button type="button" id="sendText" class="tap flex-1 rounded-xl bg-cyan-400 text-slate-900 font-semibold py-2.5 glow-cyan">Kirim teks</button>
+          <button type="button" class="tap glass rounded-xl px-3 text-xs flex items-center justify-center" data-key="ENTER" aria-label="Enter">
+            <svg class="w-4 h-4" aria-hidden="true"><use href="#i-corner-down-left"></use></svg>
+          </button>
+          <button type="button" class="tap glass rounded-xl px-3 text-xs flex items-center justify-center" data-key="BACKSPACE" aria-label="Backspace">
+            <svg class="w-4 h-4" aria-hidden="true"><use href="#i-delete"></use></svg>
+          </button>
+          <button type="button" class="tap glass rounded-xl px-3 text-xs" data-key="ESC">Esc</button>
+        </div>
+        <div class="grid grid-cols-4 gap-2 mt-2">
+          <button type="button" class="tap glass rounded-xl py-2 text-xs" data-key="TAB">Tab</button>
+          <button type="button" class="tap glass rounded-xl py-2 text-xs flex items-center justify-center" data-key="LEFT" aria-label="Kiri">
+            <svg class="w-4 h-4" aria-hidden="true"><use href="#i-arrow-left"></use></svg>
+          </button>
+          <button type="button" class="tap glass rounded-xl py-2 text-xs flex items-center justify-center" data-key="UP" aria-label="Atas">
+            <svg class="w-4 h-4" aria-hidden="true"><use href="#i-arrow-up"></use></svg>
+          </button>
+          <button type="button" class="tap glass rounded-xl py-2 text-xs flex items-center justify-center" data-key="DOWN" aria-label="Bawah">
+            <svg class="w-4 h-4" aria-hidden="true"><use href="#i-arrow-down"></use></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ BOTTOM NAV ============ -->
+  <nav class="shrink-0 px-4 pb-4 pt-2">
+    <div class="glass rounded-2xl p-1 grid grid-cols-3 gap-1" id="nav">
+      <button type="button" data-tab="chat" class="navbtn tap rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px]">
+        <svg class="w-5 h-5" aria-hidden="true"><use href="#i-bot"></use></svg>AI Agent
+      </button>
+      <button type="button" data-tab="macros" class="navbtn tap rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px]">
+        <svg class="w-5 h-5" aria-hidden="true"><use href="#i-layout-grid"></use></svg>Macros
+      </button>
+      <button type="button" data-tab="pad" class="navbtn tap rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px]">
+        <svg class="w-5 h-5" aria-hidden="true"><use href="#i-mouse-pointer-2"></use></svg>Touchpad
+      </button>
+    </div>
+  </nav>
+
+  <!-- ============ SETTINGS MODAL ============ -->
+  <div id="modal" class="hidden absolute inset-0 z-40 bg-black/70 backdrop-blur-sm items-end">
+    <div class="modal-panel w-full rounded-t-3xl border border-white/10 p-5 space-y-3 bubble-in">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-cyan-300">Pengaturan koneksi</h2>
+        <button id="closeSettings" type="button" class="tap w-8 h-8 rounded-lg glass flex items-center justify-center" aria-label="Tutup">
+          <svg class="w-4 h-4" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <label class="block text-xs text-slate-400" for="setEspIp">ESP32-S3 Local IP (opsional)
+        <input id="setEspIp" placeholder="192.168.4.1 - kosongkan untuk URL relatif" class="mt-1 w-full h-11 rounded-xl bg-white/5 border border-white/10 px-3 text-slate-100 outline-none focus:border-cyan-400/60" />
+      </label>
+      <label class="block text-xs text-slate-400" for="setAiEndpoint">Endpoint AI (URL lengkap)
+        <input id="setAiEndpoint" placeholder="http://192.168.4.2:3000/api/chat" class="mt-1 w-full h-11 rounded-xl bg-white/5 border border-white/10 px-3 text-slate-100 outline-none focus:border-cyan-400/60" />
+      </label>
+      <label class="block text-xs text-slate-400" for="setEspToken">Token ESP32 (API_TOKEN)
+        <input id="setEspToken" type="password" autocomplete="off" placeholder="token ESP32" class="mt-1 w-full h-11 rounded-xl bg-white/5 border border-white/10 px-3 text-slate-100 outline-none focus:border-cyan-400/60" />
+      </label>
+      <label class="block text-xs text-slate-400" for="setBridgeToken">Token Bridge (BRIDGE_TOKEN)
+        <input id="setBridgeToken" type="password" autocomplete="off" placeholder="token bridge" class="mt-1 w-full h-11 rounded-xl bg-white/5 border border-white/10 px-3 text-slate-100 outline-none focus:border-cyan-400/60" />
+      </label>
+      <p class="text-[10px] leading-relaxed text-slate-500">Token disimpan di localStorage browser ini. ESP32 dan bridge memakai token berbeda. IP kosong berarti UI memakai URL relatif saat dilayani dari ESP32.</p>
+      <div class="flex gap-2 pt-1">
+        <button id="testConnection" type="button" class="tap glass flex-1 rounded-xl py-3 text-sm">Test koneksi</button>
+        <button id="saveSettings" type="button" class="tap flex-1 rounded-xl bg-cyan-400 text-slate-900 font-semibold py-3 glow-cyan">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast-panel pointer-events-none fixed left-1/2 -translate-x-1/2 top-4 z-50 opacity-0 transition-all duration-300 -translate-y-3 border border-white/10 rounded-xl px-4 py-2 text-sm max-w-[90vw]" role="status" aria-live="polite"></div>
+</div>
+
+<!-- ICON_SPRITE_START -->
+<!-- Ikon Lucide (ISC), disalin lokal dari lucide-static. -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 20v2" />
+    <path d="M12 2v2" />
+    <path d="M17 20v2" />
+    <path d="M17 2v2" />
+    <path d="M2 12h2" />
+    <path d="M2 17h2" />
+    <path d="M2 7h2" />
+    <path d="M20 12h2" />
+    <path d="M20 17h2" />
+    <path d="M20 7h2" />
+    <path d="M7 20v2" />
+    <path d="M7 2v2" />
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+    <rect x="8" y="8" width="8" height="8" rx="1" />
+  </symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+    <circle cx="12" cy="12" r="3" />
+  </symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 19v3" />
+    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+    <rect x="9" y="2" width="6" height="13" rx="3" />
+  </symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" />
+    <path d="M20.7 3.3 9.34 14.66" />
+  </symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 8V4H8" />
+    <rect width="16" height="12" x="4" y="8" rx="2" />
+    <path d="M2 14h2" />
+    <path d="M20 14h2" />
+    <path d="M15 13v2" />
+    <path d="M9 13v2" />
+  </symbol>
+  <symbol id="i-layout-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="7" height="7" x="3" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="14" rx="1" />
+    <rect width="7" height="7" x="3" y="14" rx="1" />
+  </symbol>
+  <symbol id="i-mouse-pointer-2" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z" />
+  </symbol>
+  <symbol id="i-chevrons-up" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m17 11-5-5-5 5" />
+    <path d="m17 18-5-5-5 5" />
+  </symbol>
+  <symbol id="i-chevrons-down" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m7 6 5 5 5-5" />
+    <path d="m7 13 5 5 5-5" />
+  </symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+  </symbol>
+  <symbol id="i-volume-x" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" />
+    <path d="m16.5 14.5 5-5" />
+    <path d="m16.5 9.5 5 5" />
+  </symbol>
+  <symbol id="i-volume-2" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+    <path d="M16 9a5 5 0 0 1 0 6" />
+    <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />
+  </symbol>
+  <symbol id="i-volume-1" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+    <path d="M16 9a5 5 0 0 1 0 6" />
+  </symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 19h8" />
+    <path d="m4 17 6-6-6-6" />
+  </symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12h14" />
+    <path d="m12 5 7 7-7 7" />
+  </symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m12 19-7-7 7-7" />
+    <path d="M19 12H5" />
+  </symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="20" height="14" x="2" y="3" rx="2" />
+    <line x1="8" x2="16" y1="21" y2="21" />
+    <line x1="12" x2="12" y1="17" y2="21" />
+  </symbol>
+  <symbol id="i-triangle-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+    <path d="M12 9v4" />
+    <path d="M12 17h.01" />
+  </symbol>
+  <symbol id="i-corner-down-left" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 4v7a4 4 0 0 1-4 4H4" />
+    <path d="m9 10-5 5 5 5" />
+  </symbol>
+  <symbol id="i-delete" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" />
+    <path d="m12 9 6 6" />
+    <path d="m18 9-6 6" />
+  </symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m5 12 7-7 7 7" />
+    <path d="M12 19V5" />
+  </symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 5v14" />
+    <path d="m19 12-7 7-7-7" />
+  </symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+  </symbol>
+  <symbol id="i-clipboard-paste" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 14h8" />
+    <path d="M16 4h2a2 2 0 0 1 2 2v2.37" />
+    <path d="m17 17 3-3-3-3" />
+    <path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.37" />
+    <rect x="8" y="2" width="8" height="4" rx="1" />
+  </symbol>
+  <symbol id="i-undo-2" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11" />
+  </symbol>
+  <symbol id="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+    <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+    <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+  </symbol>
+  <symbol id="i-square-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M8 12h8" />
+    <path d="M12 8v8" />
+  </symbol>
+  <symbol id="i-app-window" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <path d="M14 4v4" />
+    <path d="M18 4v4" />
+    <path d="M2 8h20" />
+  </symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" />
+    <circle cx="12" cy="13" r="3" />
+  </symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+  </symbol>
+</svg>
+<!-- ICON_SPRITE_END -->
+
+<noscript>
+  <p class="p-4 text-center text-sm text-red-300">UI ini memerlukan JavaScript.</p>
+</noscript>
+<script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

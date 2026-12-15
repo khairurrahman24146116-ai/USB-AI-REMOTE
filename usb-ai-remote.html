@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<meta name="theme-color" content="#090d16" />
+<title>USB AI Remote</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<style>
+  :root { --bg:#090d16; --cyan:#22d3ee; --indigo:#818cf8; }
+  html,body { background:var(--bg); overscroll-behavior:none; -webkit-tap-highlight-color:transparent; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#e2e8f0; }
+  .bg-grid {
+    background-image:
+      radial-gradient(600px 300px at 80% -10%, rgba(99,102,241,.22), transparent 60%),
+      radial-gradient(500px 300px at -10% 10%, rgba(34,211,238,.16), transparent 60%);
+  }
+  .glass { background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .glow-cyan { box-shadow:0 0 18px rgba(34,211,238,.35); }
+  .glow-text { text-shadow:0 0 14px rgba(34,211,238,.6); }
+  .tap { transition: transform .08s ease, box-shadow .15s ease, background .15s ease; }
+  .tap:active { transform: scale(.94); box-shadow:0 0 22px rgba(34,211,238,.5); background:rgba(34,211,238,.14); }
+  .dot { width:8px; height:8px; border-radius:9999px; }
+  .dot.on { background:#34d399; box-shadow:0 0 8px #34d399; }
+  .dot.off { background:#f87171; box-shadow:0 0 8px #f87171; }
+  .dot.wait { background:#fbbf24; box-shadow:0 0 8px #fbbf24; animation:pulse 1s infinite; }
+  .pad { background-image: radial-gradient(rgba(34,211,238,.18) 1px, transparent 1px); background-size:18px 18px; touch-action:none; }
+  .tab-view { display:none; }
+  .tab-view.active { display:flex; }
+  .bubble-in { animation: pop .22s ease-out; }
+  @keyframes pop { from{opacity:0; transform:translateY(8px) scale(.98);} to{opacity:1; transform:none;} }
+  .typing span { animation: blink 1.2s infinite; }
+  .typing span:nth-child(2){animation-delay:.2s} .typing span:nth-child(3){animation-delay:.4s}
+  @keyframes blink { 0%,60%,100%{opacity:.2} 30%{opacity:1} }
+  ::-webkit-scrollbar { width:0; height:0; }
+  input,textarea { font-size:16px; } /* prevents iOS zoom */
+</style>
+</head>
+<body class="bg-grid min-h-screen">
+<div id="app" class="max-w-md mx-auto h-[100dvh] flex flex-col relative">
+
+  <!-- ============ HEADER ============ -->
+  <header class="px-4 pt-4 pb-3 shrink-0">
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight glow-text text-cyan-300">USB AI Remote</h1>
+        <span class="inline-flex items-center gap-1 mt-1 text-[10px] font-mono px-2 py-0.5 rounded-full border border-indigo-400/40 text-indigo-300 bg-indigo-500/10 shadow-[0_0_10px_rgba(129,140,248,.35)]">
+          <i data-lucide="cpu" class="w-3 h-3"></i> ESP32-S3 HID
+        </span>
+      </div>
+      <button onclick="openSettings()" class="tap glass w-10 h-10 rounded-xl flex items-center justify-center" aria-label="Settings">
+        <i data-lucide="settings" class="w-5 h-5 text-cyan-300"></i>
+      </button>
+    </div>
+    <div class="flex gap-2 mt-3 text-xs">
+      <div class="glass rounded-full px-3 py-1.5 flex items-center gap-2">
+        <span id="dotEsp" class="dot wait"></span><span id="txtEsp">ESP32: …</span>
+      </div>
+      <div class="glass rounded-full px-3 py-1.5 flex items-center gap-2">
+        <span id="dotAi" class="dot wait"></span><span id="txtAi">OpenClaw AI: …</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ MAIN ============ -->
+  <main class="flex-1 min-h-0 px-4 relative">
+
+    <!-- TAB 1: AI CHAT -->
+    <section id="tab-chat" class="tab-view active flex-col h-full">
+      <div id="chatLog" class="flex-1 overflow-y-auto space-y-3 pb-2">
+        <div class="glass rounded-2xl p-3 text-sm bubble-in">
+          <p class="text-cyan-300 font-semibold mb-1">Agent ready</p>
+          <p class="text-slate-300">Ketik atau ucapkan perintah, mis. <i>"Buka Notepad dan tulis ringkasan rapat"</i>. Kalau AI offline, pakai tab Macros atau Touchpad.</p>
+        </div>
+      </div>
+      <div class="shrink-0 pb-2">
+        <div id="chips" class="flex gap-2 overflow-x-auto py-2"></div>
+        <form id="chatForm" class="flex items-end gap-2">
+          <button type="button" id="micBtn" class="tap glass w-11 h-11 rounded-xl flex items-center justify-center shrink-0" aria-label="Voice">
+            <i data-lucide="mic" class="w-5 h-5 text-indigo-300"></i>
+          </button>
+          <input id="chatInput" autocomplete="off" placeholder="Perintah untuk AI…" class="flex-1 h-11 rounded-xl bg-white/5 border border-white/10 px-3 outline-none focus:border-cyan-400/60 placeholder-slate-500" />
+          <button type="submit" class="tap w-11 h-11 rounded-xl bg-cyan-400 text-slate-900 flex items-center justify-center glow-cyan shrink-0" aria-label="Send">
+            <i data-lucide="send" class="w-5 h-5"></i>
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 2: MACROS -->
+    <section id="tab-macros" class="tab-view flex-col h-full overflow-y-auto pb-2">
+      <p class="text-xs text-slate-400 mb-3">Dikirim langsung ke ESP32-S3 — tidak butuh AI.</p>
+      <div id="macroGrid" class="grid grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- TAB 3: TOUCHPAD -->
+    <section id="tab-pad" class="tab-view flex-col h-full overflow-y-auto pb-2 gap-3">
+      <div id="pad" class="pad glass rounded-2xl h-56 shrink-0 flex items-center justify-center relative select-none">
+        <span class="text-xs text-slate-500 pointer-events-none">Geser jari untuk gerakkan kursor · ketuk = klik kiri</span>
+        <span id="padStat" class="absolute bottom-2 right-3 text-[10px] font-mono text-cyan-400/70">dx:0 dy:0</span>
+      </div>
+      <div class="grid grid-cols-4 gap-2">
+        <button class="tap glass rounded-xl py-3 text-sm" onclick="mouseClick('left')">Left</button>
+        <button class="tap glass rounded-xl py-3 text-sm" onclick="mouseClick('right')">Right</button>
+        <button class="tap glass rounded-xl py-3 flex justify-center" onclick="mouseScroll(3)" aria-label="Scroll up"><i data-lucide="chevrons-up" class="w-5 h-5"></i></button>
+        <button class="tap glass rounded-xl py-3 flex justify-center" onclick="mouseScroll(-3)" aria-label="Scroll down"><i data-lucide="chevrons-down" class="w-5 h-5"></i></button>
+      </div>
+      <div class="flex items-center gap-3 text-xs text-slate-400">
+        <span>Sensitivitas</span>
+        <input id="sens" type="range" min="1" max="4" step="0.5" value="2" class="flex-1 accent-cyan-400" />
+        <span id="sensVal" class="font-mono w-6">2</span>
+      </div>
+      <div class="glass rounded-2xl p-3">
+        <label class="text-xs text-slate-400">Direct type ke PC</label>
+        <textarea id="typeBox" rows="2" placeholder="Teks yang akan diketik lewat USB HID…" class="mt-1 w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2 outline-none focus:border-cyan-400/60 placeholder-slate-500 resize-none"></textarea>
+        <div class="flex gap-2 mt-2">
+          <button class="tap flex-1 rounded-xl bg-cyan-400 text-slate-900 font-semibold py-2.5 glow-cyan" onclick="typeText()">Kirim teks</button>
+          <button class="tap glass rounded-xl px-3 text-xs" onclick="sendKey('ENTER')">Enter</button>
+          <button class="tap glass rounded-xl px-3 text-xs" onclick="sendKey('BACKSPACE')">⌫</button>
+          <button class="tap glass rounded-xl px-3 text-xs" onclick="sendKey('ESC')">Esc</button>
+        </div>
+        <div class="grid grid-cols-4 gap-2 mt-2">
+          <button class="tap glass rounded-xl py-2 text-xs" onclick="sendKey('TAB')">Tab</button>
+          <button class="tap glass rounded-xl py-2 text-xs" onclick="sendKey('LEFT')">←</button>
+          <button class="tap glass rounded-xl py-2 text-xs" onclick="sendKey('UP')">↑</button>
+          <button class="tap glass rounded-xl py-2 text-xs" onclick="sendKey('DOWN')">↓</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ BOTTOM NAV ============ -->
+  <nav class="shrink-0 px-4 pb-4 pt-2">
+    <div class="glass rounded-2xl p-1 grid grid-cols-3 gap-1" id="nav">
+      <button data-tab="chat"   class="navbtn tap rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px]"><i data-lucide="bot" class="w-5 h-5"></i>AI Agent</button>
+      <button data-tab="macros" class="navbtn tap rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px]"><i data-lucide="layout-grid" class="w-5 h-5"></i>Macros</button>
+      <button data-tab="pad"    class="navbtn tap rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px]"><i data-lucide="mouse-pointer-2" class="w-5 h-5"></i>Touchpad</button>
+    </div>
+  </nav>
+
+  <!-- ============ SETTINGS MODAL ============ -->
+  <div id="modal" class="hidden absolute inset-0 z-40 bg-black/70 backdrop-blur-sm items-end">
+    <div class="glass bg-[#0d1322] w-full rounded-t-3xl p-5 space-y-3 bubble-in">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-cyan-300">Pengaturan koneksi</h2>
+        <button onclick="closeSettings()" class="tap w-8 h-8 rounded-lg glass flex items-center justify-center" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <label class="block text-xs text-slate-400">ESP32-S3 Local IP
+        <input id="setIp" placeholder="192.168.4.1" class="mt-1 w-full h-11 rounded-xl bg-white/5 border border-white/10 px-3 text-slate-100 outline-none focus:border-cyan-400/60" /></label>
+      <label class="block text-xs text-slate-400">OpenClaw / AI Agent Endpoint URL
+        <input id="setAi" placeholder="http://192.168.4.2:3000/agent" class="mt-1 w-full h-11 rounded-xl bg-white/5 border border-white/10 px-3 text-slate-100 outline-none focus:border-cyan-400/60" /></label>
+      <label class="block text-xs text-slate-400">Auth Token
+        <input id="setToken" type="password" placeholder="token rahasia" class="mt-1 w-full h-11 rounded-xl bg-white/5 border border-white/10 px-3 text-slate-100 outline-none focus:border-cyan-400/60" /></label>
+      <div class="flex gap-2 pt-1">
+        <button onclick="testConnection()" class="tap glass flex-1 rounded-xl py-3 text-sm">Test koneksi</button>
+        <button onclick="saveSettings()" class="tap flex-1 rounded-xl bg-cyan-400 text-slate-900 font-semibold py-3 glow-cyan">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="pointer-events-none fixed left-1/2 -translate-x-1/2 top-4 z-50 opacity-0 transition-all duration-300 -translate-y-3 glass bg-[#0d1322]/90 rounded-xl px-4 py-2 text-sm max-w-[90vw]"></div>
+</div>
+
+<script>
+/* =====================================================================
+ *  USB AI Remote — single-file UI
+ *  Flow:  Phone UI → (AI endpoint) → JSON actions → ESP32-S3 /execute → USB HID
+ *         Offline fallback: Phone UI → ESP32-S3 /execute directly
+ *
+ *  NOTE on CORS: requests use Content-Type "text/plain" (a "simple" request,
+ *  no preflight) and the token is placed in the JSON body, so the ESP32
+ *  only needs to send:  Access-Control-Allow-Origin: *
+ * ===================================================================== */
+
+/* ---------- Settings ---------- */
+const DEFAULTS = { ip: '192.168.4.1', ai: 'http://192.168.4.2:3000/agent', token: '' };
+let settings = { ...DEFAULTS, ...safeParse(localStorage.getItem('usbAiRemote')) };
+
+function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+const espUrl = (path = '/execute') => `http://${settings.ip}${path}`;
+const $ = (id) => document.getElementById(id);
+
+function openSettings() {
+  $('setIp').value = settings.ip; $('setAi').value = settings.ai; $('setToken').value = settings.token;
+  $('modal').classList.remove('hidden'); $('modal').classList.add('flex');
+}
+function closeSettings() { $('modal').classList.add('hidden'); $('modal').classList.remove('flex'); }
+
+/** Persist settings to localStorage and re-check connectivity. */
+function saveSettings() {
+  settings.ip = $('setIp').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || DEFAULTS.ip;
+  settings.ai = $('setAi').value.trim();
+  settings.token = $('setToken').value;
+  localStorage.setItem('usbAiRemote', JSON.stringify(settings));
+  closeSettings(); toast('Pengaturan disimpan ✔'); pollStatus();
+}
+
+async function testConnection() {
+  toast('Menguji koneksi…');
+  const [e, a] = await Promise.all([pingEsp(), pingAi()]);
+  toast(`ESP32: ${e ? 'OK' : 'gagal'} · AI: ${a ? 'OK' : 'gagal'}`, e || a ? 'ok' : 'err');
+}
+
+/* ---------- Toast ---------- */
+let toastTimer;
+function toast(msg, type = 'ok') {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.borderColor = type === 'err' ? 'rgba(248,113,113,.6)' : 'rgba(34,211,238,.5)';
+  t.classList.remove('opacity-0', '-translate-y-3');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('opacity-0', '-translate-y-3'), 2200);
+}
+const buzz = (ms = 12) => navigator.vibrate && navigator.vibrate(ms);
+
+/* ---------- fetch helper with timeout ---------- */
+async function fetchTimeout(url, opts = {}, ms = 4000) {
+  const ctl = new AbortController();
+  const id = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: ctl.signal }); }
+  finally { clearTimeout(id); }
+}
+
+/* ---------- Status pills ---------- */
+function setStatus(kind, state) {
+  const map = { esp: ['dotEsp', 'txtEsp', 'ESP32'], ai: ['dotAi', 'txtAi', 'OpenClaw AI'] };
+  const [d, t, label] = map[kind];
+  $(d).className = 'dot ' + (state === true ? 'on' : state === false ? 'off' : 'wait');
+  const word = kind === 'esp'
+    ? (state === true ? 'Connected' : state === false ? 'Disconnected' : '…')
+    : (state === true ? 'Online' : state === false ? 'Offline' : '…');
+  $(t).textContent = `${label}: ${word}`;
+}
+async function pingEsp() {
+  try { await fetchTimeout(espUrl('/status'), { mode: 'no-cors' }, 2500); setStatus('esp', true); return true; }
+  catch { setStatus('esp', false); return false; }
+}
+async function pingAi() {
+  if (!settings.ai) { setStatus('ai', false); return false; }
+  try { await fetchTimeout(settings.ai, { mode: 'no-cors' }, 2500); setStatus('ai', true); return true; }
+  catch { setStatus('ai', false); return false; }
+}
+function pollStatus() { pingEsp(); pingAi(); }
+
+/* =====================================================================
+ *  sendDirectToESP32(payload, opts)
+ *  POSTs one HID JSON command to the ESP32-S3. Returns true/false.
+ *  opts.silent = no toast (used by touchpad stream).
+ * ===================================================================== */
+async function sendDirectToESP32(payload, opts = {}) {
+  try {
+    const res = await fetchTimeout(espUrl('/execute'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ ...payload, token: settings.token })
+    }, opts.timeout || 3500);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    setStatus('esp', true);
+    if (!opts.silent) toast('Terkirim ✔');
+    return true;
+  } catch (err) {
+    setStatus('esp', false);
+    if (!opts.silent) toast(err.name === 'AbortError' ? 'ESP32 timeout' : 'ESP32 tidak terjangkau', 'err');
+    return false;
+  }
+}
+/** Send a list of payloads in order with a small gap (for multi-step macros). */
+async function runSequence(list, gap = 180) {
+  let ok = true;
+  for (const p of list) {
+    if (p.cmd === 'delay') { await sleep(p.ms || 300); continue; }
+    ok = (await sendDirectToESP32(p, { silent: true })) && ok;
+    await sleep(gap);
+  }
+  toast(ok ? 'Selesai ✔' : 'Sebagian gagal', ok ? 'ok' : 'err');
+  return ok;
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+/* =====================================================================
+ *  sendToOpenClaw(prompt)
+ *  POSTs the natural-language prompt to the AI agent. Expected reply:
+ *    { "reply": "text", "actions": [ {cmd:"combo", keys:["GUI","L"]}, ... ] }
+ *  Each action is then forwarded to the ESP32-S3.
+ *  If the AI is unreachable, a tiny local keyword fallback is tried.
+ * ===================================================================== */
+async function sendToOpenClaw(prompt) {
+  addUser(prompt);
+  const typing = addTyping();
+  let data;
+  try {
+    const res = await fetchTimeout(settings.ai, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ prompt, token: settings.token, target: 'esp32-hid' })
+    }, 45000);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    data = await res.json();
+    setStatus('ai', true);
+  } catch (err) {
+    setStatus('ai', false);
+    data = localFallback(prompt);
+    if (!data) {
+      typing.remove();
+      addAi('AI offline dan perintah ini tidak bisa dijalankan lokal. Pakai tab Macros / Touchpad, atau cek Endpoint di Pengaturan.', []);
+      toast('AI tidak terjangkau', 'err');
+      return;
+    }
+    data.reply = '(AI offline — mode lokal) ' + data.reply;
+  }
+  typing.remove();
+  const actions = Array.isArray(data.actions) ? data.actions : [];
+  const badges = addAi(data.reply || 'Selesai.', actions);
+  for (let i = 0; i < actions.length; i++) {
+    const a = actions[i];
+    if (a.cmd === 'delay') { await sleep(a.ms || 300); badges[i].mark(true); continue; }
+    const ok = await sendDirectToESP32(a, { silent: true });
+    badges[i].mark(ok);
+    await sleep(180);
+  }
+}
+
+/** Minimal offline intent matcher so a few phrases still work without AI. */
+function localFallback(p) {
+  const s = p.toLowerCase();
+  const rules = [
+    [/(lock|kunci)/, 'Mengunci layar.', [{ cmd: 'combo', keys: ['GUI', 'L'] }]],
+    [/(next|lanjut|berikut).*(slide)|slide.*(next|lanjut)/, 'Slide berikutnya.', [{ cmd: 'key', key: 'RIGHT' }]],
+    [/(prev|sebelum|mundur).*(slide)|slide.*(prev|sebelum)/, 'Slide sebelumnya.', [{ cmd: 'key', key: 'LEFT' }]],
+    [/(mute|bisukan)/, 'Mute.', [{ cmd: 'media', key: 'MUTE' }]],
+    [/(volume).*(naik|up)|(naikkan).*(volume)/, 'Volume naik.', [{ cmd: 'media', key: 'VOL_UP' }]],
+    [/(volume).*(turun|down)|(turunkan).*(volume)/, 'Volume turun.', [{ cmd: 'media', key: 'VOL_DOWN' }]],
+    [/(play|pause|putar|jeda)/, 'Play/Pause.', [{ cmd: 'media', key: 'PLAY_PAUSE' }]],
+    [/(terminal|cmd|powershell)/, 'Membuka terminal.', MACROS.find(m => m.id === 'term').run],
+  ];
+  for (const [re, reply, actions] of rules) if (re.test(s)) return { reply, actions };
+  return null;
+}
+
+/* ---------- Chat rendering ---------- */
+const chatLog = $('chatLog');
+const scrollChat = () => chatLog.scrollTo({ top: chatLog.scrollHeight, behavior: 'smooth' });
+
+function addUser(text) {
+  const d = document.createElement('div');
+  d.className = 'flex justify-end bubble-in';
+  const b = document.createElement('div');
+  b.className = 'max-w-[85%] rounded-2xl rounded-br-md px-3 py-2 text-sm bg-gradient-to-br from-indigo-500 to-cyan-500 text-white';
+  b.textContent = text; d.appendChild(b); chatLog.appendChild(d); scrollChat();
+}
+function addTyping() {
+  const d = document.createElement('div');
+  d.className = 'glass rounded-2xl px-3 py-2 w-fit typing bubble-in text-cyan-300';
+  d.innerHTML = '<span>●</span> <span>●</span> <span>●</span>';
+  chatLog.appendChild(d); scrollChat(); return d;
+}
+/** Renders AI bubble + one JSON badge per action; returns badge handles. */
+function addAi(text, actions) {
+  const d = document.createElement('div');
+  d.className = 'glass rounded-2xl rounded-bl-md px-3 py-2 text-sm bubble-in max-w-[92%]';
+  const p = document.createElement('p'); p.textContent = text; d.appendChild(p);
+  const handles = actions.map(a => {
+    const c = document.createElement('code');
+    c.className = 'mt-2 flex items-center gap-2 text-[11px] font-mono rounded-lg px-2 py-1 bg-black/40 border border-cyan-400/20 text-cyan-300 break-all';
+    const t = document.createElement('span'); t.textContent = JSON.stringify(a); t.className = 'flex-1';
+    const s = document.createElement('span'); s.textContent = '…'; s.className = 'text-slate-500';
+    c.append(t, s); d.appendChild(c);
+    return { mark(ok) { s.textContent = ok ? '✓' : '✗'; s.className = ok ? 'text-emerald-400' : 'text-red-400'; } };
+  });
+  chatLog.appendChild(d); scrollChat(); return handles;
+}
+
+/* ---------- Chat input, chips, voice ---------- */
+$('chatForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('chatInput').value.trim(); if (!v) return;
+  $('chatInput').value = ''; buzz(); sendToOpenClaw(v);
+});
+['Buka Notepad dan tulis ringkasan rapat', 'Kunci layar laptop', 'Slide berikutnya', 'Naikkan volume', 'Buka terminal']
+  .forEach(t => {
+    const b = document.createElement('button');
+    b.className = 'tap glass rounded-full px-3 py-1.5 text-xs whitespace-nowrap text-slate-300';
+    b.textContent = t; b.onclick = () => { buzz(); sendToOpenClaw(t); };
+    $('chips').appendChild(b);
+  });
+
+(function setupVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = $('micBtn');
+  if (!SR) { btn.classList.add('opacity-40'); btn.onclick = () => toast('Voice tidak didukung browser ini', 'err'); return; }
+  const rec = new SR(); rec.lang = 'id-ID'; rec.interimResults = false;
+  let on = false;
+  rec.onresult = (e) => { $('chatInput').value = e.results[0][0].transcript; };
+  rec.onend = () => { on = false; btn.classList.remove('glow-cyan', 'bg-cyan-400/20'); const v = $('chatInput').value.trim(); if (v) $('chatForm').requestSubmit(); };
+  rec.onerror = () => { on = false; btn.classList.remove('glow-cyan', 'bg-cyan-400/20'); toast('Voice error', 'err'); };
+  btn.onclick = () => { buzz(); if (on) return rec.stop(); on = true; btn.classList.add('glow-cyan', 'bg-cyan-400/20'); rec.start(); };
+})();
+
+/* ---------- Macros (direct to ESP32) ---------- */
+const MACROS = [
+  { id: 'lock',  label: 'Lock PC',     sub: 'Win+L',    icon: 'lock',         run: [{ cmd: 'combo', keys: ['GUI', 'L'] }] },
+  { id: 'play',  label: 'Play/Pause',  sub: 'Media',    icon: 'play',         run: [{ cmd: 'media', key: 'PLAY_PAUSE' }] },
+  { id: 'mute',  label: 'Mute',        sub: 'Audio',    icon: 'volume-x',     run: [{ cmd: 'media', key: 'MUTE' }] },
+  { id: 'vup',   label: 'Volume +',    sub: 'Up',       icon: 'volume-2',     run: [{ cmd: 'media', key: 'VOL_UP' }] },
+  { id: 'vdn',   label: 'Volume −',    sub: 'Down',     icon: 'volume-1',     run: [{ cmd: 'media', key: 'VOL_DOWN' }] },
+  { id: 'term',  label: 'Terminal',    sub: 'Win+R cmd',icon: 'terminal',     run: [{ cmd: 'combo', keys: ['GUI', 'R'] }, { cmd: 'delay', ms: 500 }, { cmd: 'type', text: 'cmd' }, { cmd: 'key', key: 'ENTER' }] },
+  { id: 'next',  label: 'Next Slide',  sub: '→',        icon: 'arrow-right',  run: [{ cmd: 'key', key: 'RIGHT' }] },
+  { id: 'prev',  label: 'Prev Slide',  sub: '←',        icon: 'arrow-left',   run: [{ cmd: 'key', key: 'LEFT' }] },
+  { id: 'desk',  label: 'Desktop',     sub: 'Win+D',    icon: 'monitor',      run: [{ cmd: 'combo', keys: ['GUI', 'D'] }] },
+];
+MACROS.forEach(m => {
+  const b = document.createElement('button');
+  b.className = 'tap glass rounded-2xl aspect-square flex flex-col items-center justify-center gap-1.5 border-cyan-400/10';
+  b.innerHTML = `<i data-lucide="${m.icon}" class="w-6 h-6 text-cyan-300"></i>
+                 <span class="text-xs font-medium">${m.label}</span>
+                 <span class="text-[10px] text-slate-500 font-mono">${m.sub}</span>`;
+  b.onclick = () => { buzz(); runSequence(m.run); };
+  $('macroGrid').appendChild(b);
+});
+
+/* ---------- Touchpad ---------- */
+const pad = $('pad');
+let last = null, acc = { dx: 0, dy: 0 }, lastSent = 0, moved = 0, touchStart = 0;
+$('sens').oninput = (e) => $('sensVal').textContent = e.target.value;
+
+pad.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.touches[0]; last = { x: t.clientX, y: t.clientY }; moved = 0; touchStart = Date.now();
+}, { passive: false });
+
+pad.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (!last) return;
+  const t = e.touches[0], k = parseFloat($('sens').value);
+  const dx = (t.clientX - last.x) * k, dy = (t.clientY - last.y) * k;
+  last = { x: t.clientX, y: t.clientY };
+  acc.dx += dx; acc.dy += dy; moved += Math.abs(dx) + Math.abs(dy);
+  flushMove();
+}, { passive: false });
+
+pad.addEventListener('touchend', () => {
+  flushMove(true);
+  if (moved < 6 && Date.now() - touchStart < 220) { buzz(); mouseClick('left'); } // tap = click
+  last = null;
+});
+
+/** Throttled (~30ms) mouse_move; sends accumulated delta so no motion is lost. */
+function flushMove(force = false) {
+  const now = Date.now();
+  if (!force && now - lastSent < 30) return;
+  const dx = Math.round(acc.dx), dy = Math.round(acc.dy);
+  if (!dx && !dy) return;
+  acc.dx -= dx; acc.dy -= dy; lastSent = now;
+  $('padStat').textContent = `dx:${dx} dy:${dy}`;
+  sendDirectToESP32({ cmd: 'mouse_move', dx: clamp(dx), dy: clamp(dy) }, { silent: true, timeout: 800 });
+}
+const clamp = (n) => Math.max(-127, Math.min(127, n)); // HID relative range
+
+function mouseClick(button) { buzz(); sendDirectToESP32({ cmd: 'mouse_click', button }, { silent: true }); }
+function mouseScroll(amount) { buzz(); sendDirectToESP32({ cmd: 'mouse_scroll', amount }, { silent: true }); }
+function sendKey(key) { buzz(); sendDirectToESP32({ cmd: 'key', key }); }
+function typeText() {
+  const text = $('typeBox').value; if (!text) return toast('Teks kosong', 'err');
+  buzz(); sendDirectToESP32({ cmd: 'type', text }).then(ok => { if (ok) $('typeBox').value = ''; });
+}
+
+/* ---------- Tabs ---------- */
+function showTab(name) {
+  document.querySelectorAll('.tab-view').forEach(s => s.classList.toggle('active', s.id === 'tab-' + name));
+  document.querySelectorAll('.navbtn').forEach(b => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle('bg-cyan-400/15', on); b.classList.toggle('text-cyan-300', on);
+    b.classList.toggle('text-slate-400', !on); b.classList.toggle('glow-cyan', on);
+  });
+}
+document.querySelectorAll('.navbtn').forEach(b => b.onclick = () => { buzz(8); showTab(b.dataset.tab); });
+
+/* ---------- Init ---------- */
+lucide.createIcons();
+showTab('chat');
+pollStatus();
+setInterval(pollStatus, 8000);
+</script>
+</body>
+</html>

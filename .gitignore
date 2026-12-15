@@ -1,0 +1,25 @@
+# PlatformIO
+.pio/
+.vscode/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+**/secrets.h
+
+# Build output
+.vercel/
+dist/
+build/
+coverage/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

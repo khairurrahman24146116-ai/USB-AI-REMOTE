@@ -1,0 +1,15 @@
+{
+  "_status": "NON-RESMI dan TIDAK DIPAKAI. Ini bukan plugin OpenClaw; hanya catatan lama. Alur final: HP -> bridge /api/chat -> LLM -> {reply, actions} -> HP -> ESP32 /api/execute.",
+  "name": "usb_remote",
+  "description": "Kontrol keyboard/mouse komputer target lewat ESP32-S3 USB HID.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "actions": {
+        "type": "array",
+        "description": "Daftar aksi HID berurutan (lihat docs/COMMAND_REFERENCE.md)."
+      }
+    },
+    "required": ["actions"]
+  }
+}
