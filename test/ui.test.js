@@ -520,7 +520,7 @@ function executeEvents() {
   return mock.requests.filter((item) => item.route === 'execute' && item.action);
 }
 
-test('jeda antar aksi: GUI+R 600 ms, ENTER pembuka aplikasi 1200 ms, lainnya 150 ms', async () => {
+test('jeda antar aksi: GUI+R 600 ms, Companion 400 ms, ENTER pembuka aplikasi 1200 ms, lainnya 150 ms', async () => {
   const ctx = await openPage({
     chatActions: [
       { cmd: 'combo', keys: ['GUI', 'R'] },
@@ -546,6 +546,35 @@ test('jeda antar aksi: GUI+R 600 ms, ENTER pembuka aplikasi 1200 ms, lainnya 150
     assert.ok(gaps[0] >= 550, `jeda combo->type terlalu pendek: ${gaps[0]} ms`);
     assert.ok(gaps[1] >= 130, `jeda type->enter terlalu pendek: ${gaps[1]} ms`);
     assert.ok(gaps[2] >= 1100, `jeda enter->type terlalu pendek: ${gaps[2]} ms`);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('jeda setelah hotkey Companion CTRL+ALT+J minimal 400 ms', async () => {
+  const ctx = await openPage({
+    chatActions: [
+      { cmd: 'combo', keys: ['CTRL', 'ALT', 'J'] },
+      { cmd: 'type', text: 'open laragon' },
+      { cmd: 'key', key: 'ENTER' },
+    ],
+  }, {});
+  try {
+    const { page } = ctx;
+    await waitConnected(page);
+    await sendPrompt(page, 'buka laragon lewat companion');
+
+    await page.waitForFunction(
+      () => document.getElementById('chatLog')?.textContent.includes('type "open laragon" - OK'),
+      null,
+      { timeout: 10000 },
+    );
+
+    const events = executeEvents();
+    assert.equal(events.length, 3);
+    const gaps = events.slice(1).map((item, index) => item.at - events[index].at);
+    assert.ok(gaps[0] >= 350, `jeda hotkey Companion->type terlalu pendek: ${gaps[0]} ms`);
+    assert.ok(gaps[1] >= 130, `jeda type->enter terlalu pendek: ${gaps[1]} ms`);
   } finally {
     await ctx.close();
   }

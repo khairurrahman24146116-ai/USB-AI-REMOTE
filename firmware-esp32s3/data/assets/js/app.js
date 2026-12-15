@@ -176,6 +176,7 @@ function saveConnectionSettings() {
 
 const ACTION_DELAY_MS = {
   comboGuiR: 600,
+  companionHotkey: 400,
   appEnter: 1200,
   default: 150,
 };
@@ -186,6 +187,12 @@ function isComboGuiR(action) {
   return keys.length === 2 && keys.includes('GUI') && keys.includes('R');
 }
 
+function isComboCompanionHotkey(action) {
+  if (!action || action.cmd !== 'combo' || !Array.isArray(action.keys)) return false;
+  const keys = action.keys.map((key) => String(key).toUpperCase());
+  return keys.length === 3 && keys.includes('CTRL') && keys.includes('ALT') && keys.includes('J');
+}
+
 function isAppLaunchEnter(action, previousAction) {
   if (!action || action.cmd !== 'key') return false;
   if (String(action.key ?? '').toUpperCase() !== 'ENTER') return false;
@@ -194,6 +201,7 @@ function isAppLaunchEnter(action, previousAction) {
 
 function actionDelayMs(action, previousAction) {
   if (isComboGuiR(action)) return ACTION_DELAY_MS.comboGuiR;
+  if (isComboCompanionHotkey(action)) return ACTION_DELAY_MS.companionHotkey;
   if (isAppLaunchEnter(action, previousAction)) return ACTION_DELAY_MS.appEnter;
   return ACTION_DELAY_MS.default;
 }
